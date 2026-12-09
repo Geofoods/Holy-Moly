@@ -10,9 +10,30 @@ Holy Moly is just a game about a cute little mole! ...Or is it? The mole travels
 <img width="794" height="438" alt="wmSAnY" src="https://github.com/user-attachments/assets/1b814f37-a982-4e15-93b3-f900e29a8032" />
 <img width="794" height="450" alt="3f-H9j" src="https://github.com/user-attachments/assets/4da6cadd-980d-4eff-897d-aeb71df06536" />
 
+### Features
+
+  14 different levels
+  Map and Quick Travel
+  Health System
+  Economy and Shop system
+  Side quests
+  Story
+  Two boss fights
+  Mole
+  Chest System
+  Mobile Controls
+  Settings Menu
+  4 different items
+  Many Characters
+
+### Dependencies
+
+Downloadable version only available for Windows
+
 ### Installing
 
 Go to the itch.io page and download from there or just play in browser
+https://bryanjietang-boop.itch.io/holy-moly
 
 ### Executing program
 
