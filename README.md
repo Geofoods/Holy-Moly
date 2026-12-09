@@ -26,6 +26,23 @@ Holy Moly is just a game about a cute little mole! ...Or is it? The mole travels
 -   4 different items
 -   Many Characters
 
+### Controls
+
+WASD/ARROW KEYS: Movement
+
+1 2 3 4: Change between hotbar/inventory items
+
+SPACE/UP ARROW: Jump/Walljump
+
+SHIFT: Dig Dash/Groundpound
+
+ESC: Pause Game
+
+M: Map
+
+LEFT CLICK: Attack/Use item held or interact with HUD
+
+
 ### Dependencies
 
 Downloadable version only available for Windows
