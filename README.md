@@ -12,19 +12,19 @@ Holy Moly is just a game about a cute little mole! ...Or is it? The mole travels
 
 ### Features
 
-  14 different levels
-  Map and Quick Travel
-  Health System
-  Economy and Shop system
-  Side quests
-  Story
-  Two boss fights
-  Mole
-  Chest System
-  Mobile Controls
-  Settings Menu
-  4 different items
-  Many Characters
+-   14 different levels
+-   Map and Quick Travel
+-   Health System
+-   Economy and Shop system
+-   Side quests
+-   Story
+-   Two boss fights
+-   Mole
+-   Chest System
+-   Mobile Controls
+-   Settings Menu
+-   4 different items
+-   Many Characters
 
 ### Dependencies
 
