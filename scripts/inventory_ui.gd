@@ -80,27 +80,31 @@ func _input(event: InputEvent) -> void:
 			_on_slot_pressed(from)
 		elif target > 0:
 			_move_or_swap(from, target)
+		elif target < 0:
+			_use_dropped(from, event.position)
 	elif event is InputEventMouseMotion:
-		# Over any slot the drag is still rearranging; only the world means "use".
+		# The item stays in hand until release: back over the hotbar it
+		# rearranges, out over the world it is used where it is dropped.
 		var over := _slot_at(event.position)
 		if _drag_ghost:
 			_drag_ghost.position = event.position - _drag_ghost.size / 2.0
 		_set_drop_hover(over if over > 0 and over != _drag_slot else -1)
-		if over >= 0:
-			return
-		var slot := _drag_slot
-		_end_drag()
-		if Inventory.slots[slot] == null:
-			return
-		if Inventory.selected_slot != slot:
-			Inventory.selected_slot = slot
-		var press := InputEventMouseButton.new()
-		press.button_index = MOUSE_BUTTON_LEFT
-		press.pressed = true
-		press.button_mask = MOUSE_BUTTON_MASK_LEFT
-		press.position = event.position
-		press.global_position = event.position
-		Input.parse_input_event(press)
+
+## Uses the item as a tap at the drop point: selects its slot, then feeds the
+## world a click and release there.
+func _use_dropped(slot: int, pos: Vector2) -> void:
+	if Inventory.slots[slot] == null:
+		return
+	if Inventory.selected_slot != slot:
+		Inventory.selected_slot = slot
+	for pressed in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		click.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		click.position = pos
+		click.global_position = pos
+		Input.parse_input_event(click)
 
 ## The whole hotbar strip counts as the inventory area, gaps included: inside
 ## it the nearest slot wins, so the space between slots never reads as "world".

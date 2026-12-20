@@ -14,6 +14,10 @@ corner_radius_top_left = 18
 corner_radius_top_right = 18
 corner_radius_bottom_right = 18
 corner_radius_bottom_left = 18
+content_margin_left = 40.0
+content_margin_top = 40.0
+content_margin_right = 40.0
+content_margin_bottom = 40.0
 shadow_color = Color(0, 0, 0, 0.45)
 shadow_size = 10
 
@@ -127,15 +131,11 @@ color = Color(0, 0, 0, 0.6)
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 2.0
-offset_top = 4.0
-offset_right = 2.0
-offset_bottom = 4.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="PausePanel" type="PanelContainer" parent="CenterContainer" unique_id=1329555518]
-custom_minimum_size = Vector2(500, 500)
+custom_minimum_size = Vector2(580, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_pausebg")
 

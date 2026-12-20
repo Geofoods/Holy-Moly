@@ -64,6 +64,7 @@ func _ready() -> void:
 	_dim.gui_input.connect(_on_dim_input)
 	for entry in DEBUG_LEVELS:
 		_level_select.add_item(entry[0])
+	_style_level_popup()
 	# Prime the sliders before connecting, so setting them does not fire the
 	# change handlers, then apply the mix once at startup so it is right before
 	# this screen is ever opened. Progress has not read the save yet (see below),
@@ -93,6 +94,39 @@ func _style_slider(slider: HSlider) -> void:
 	slider.add_theme_icon_override("grabber_highlight", _knob_texture(Color(1.0, 0.97, 0.88, 1), outline))
 	slider.add_theme_icon_override("grabber_disabled", _knob_texture(Color(0.8, 0.68, 0.46, 1), outline))
 	slider.custom_minimum_size.y = 44
+
+## Dresses the level dropdown's list in the same parchment look as the rest of
+## the menu, with tall rows and big text so each entry is an easy touch target.
+func _style_level_popup() -> void:
+	var text := Color(0.32, 0.2, 0.08, 1)
+	var outline := Color(0.42, 0.28, 0.14, 1)
+	var popup := _level_select.get_popup()
+	var font: Font = _level_select.get_theme_font("font")
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.97, 0.91, 0.78, 1)
+	panel.border_color = outline
+	panel.set_border_width_all(3)
+	panel.set_corner_radius_all(10)
+	panel.set_content_margin_all(8)
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = Color(0.85, 0.58, 0.18, 1)
+	hover.border_color = outline
+	hover.set_border_width_all(2)
+	hover.set_corner_radius_all(8)
+	popup.add_theme_stylebox_override("panel", panel)
+	popup.add_theme_stylebox_override("hover", hover)
+	popup.add_theme_stylebox_override("separator", StyleBoxEmpty.new())
+	popup.add_theme_font_override("font", font)
+	popup.add_theme_font_size_override("font_size", 36)
+	for color_name in ["font_color", "font_hover_color", "font_accelerator_color"]:
+		popup.add_theme_color_override(color_name, text)
+	popup.add_theme_constant_override("v_separation", 30)
+	popup.add_theme_constant_override("item_start_padding", 20)
+	popup.add_theme_constant_override("item_end_padding", 20)
+	popup.add_theme_constant_override("outline_size", 0)
+	_level_select.add_theme_font_size_override("font_size", 32)
+	_level_select.custom_minimum_size.y = 80
+	popup.min_size.x = 0
 
 func _slider_box(fill: Color, outline: Color) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
