@@ -29,6 +29,115 @@ var _weapon_picker: Control = null
 ## the staff is held (Q swaps). Null until the hotbar is built.
 var _ranged_icon: Control = null
 
+## Slot being dragged out of the hotbar, or -1. Once the cursor leaves the
+## slot the item is selected and a synthetic press is fed to the world, so the
+## release over the world uses it exactly like click-then-aim.
+var _drag_slot := -1
+
+var _drag_ghost: Control = null
+var _drag_hover := -1
+
+func _begin_drag(slot: int) -> void:
+	_drag_slot = slot
+	var src: TextureRect = slot_textures[slot]
+	_drag_ghost = src.duplicate()
+	_drag_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_ghost.modulate = Color(1, 1, 1, 0.85)
+	_drag_ghost.z_index = 100
+	_drag_ghost.position = get_viewport().get_mouse_position() - src.size / 2.0
+	add_child(_drag_ghost)
+	src.modulate = Color(1, 1, 1, 0.35)
+
+func _end_drag() -> void:
+	if _drag_slot >= 0 and _drag_slot < slot_textures.size():
+		(slot_textures[_drag_slot] as TextureRect).modulate = Color.WHITE
+	if _drag_ghost:
+		_drag_ghost.queue_free()
+		_drag_ghost = null
+	_set_drop_hover(-1)
+	_drag_slot = -1
+
+## Tints the slot the item would land in: green to move into an empty slot,
+## gold to swap with a stack, so the result of releasing is visible beforehand.
+func _set_drop_hover(idx: int) -> void:
+	if idx == _drag_hover:
+		return
+	if _drag_hover >= 0:
+		(slot_panels[_drag_hover] as Panel).self_modulate = Color.WHITE
+	_drag_hover = idx
+	if idx >= 0:
+		var empty: bool = Inventory.slots[idx] == null
+		(slot_panels[idx] as Panel).self_modulate = Color(0.7, 1.0, 0.7) if empty else Color(1.0, 0.85, 0.4)
+
+func _input(event: InputEvent) -> void:
+	if _drag_slot < 0:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		var from := _drag_slot
+		_end_drag()
+		var target := _slot_at(event.position)
+		if target == from:
+			_on_slot_pressed(from)
+		elif target > 0:
+			_move_or_swap(from, target)
+	elif event is InputEventMouseMotion:
+		# Over any slot the drag is still rearranging; only the world means "use".
+		var over := _slot_at(event.position)
+		if _drag_ghost:
+			_drag_ghost.position = event.position - _drag_ghost.size / 2.0
+		_set_drop_hover(over if over > 0 and over != _drag_slot else -1)
+		if over >= 0:
+			return
+		var slot := _drag_slot
+		_end_drag()
+		if Inventory.slots[slot] == null:
+			return
+		if Inventory.selected_slot != slot:
+			Inventory.selected_slot = slot
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.button_mask = MOUSE_BUTTON_MASK_LEFT
+		press.position = event.position
+		press.global_position = event.position
+		Input.parse_input_event(press)
+
+## The whole hotbar strip counts as the inventory area, gaps included: inside
+## it the nearest slot wins, so the space between slots never reads as "world".
+func _slot_at(pos: Vector2) -> int:
+	if slot_panels.is_empty():
+		return -1
+	var strip: Rect2 = (slot_panels[0] as Control).get_global_rect()
+	for panel in slot_panels:
+		strip = strip.merge((panel as Control).get_global_rect())
+	if not strip.grow(10.0).has_point(pos):
+		return -1
+	var best := 0
+	var best_d := INF
+	for i in slot_panels.size():
+		var r: Rect2 = (slot_panels[i] as Control).get_global_rect()
+		var d := absf(pos.x - (r.position.x + r.size.x / 2.0))
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+## Moves the dragged stack into an empty slot, or swaps it with the stack there.
+## The selection follows the stack it was on.
+func _move_or_swap(a: int, b: int) -> void:
+	var item = Inventory.slots[a]
+	var count = Inventory.slot_counts[a]
+	Inventory.slots[a] = Inventory.slots[b]
+	Inventory.slot_counts[a] = Inventory.slot_counts[b]
+	Inventory.slots[b] = item
+	Inventory.slot_counts[b] = count
+	var sel := Inventory.selected_slot
+	Inventory.slots_changed.emit([a, b])
+	if sel == a:
+		Inventory.selected_slot = b
+	elif sel == b:
+		Inventory.selected_slot = a
+
 func _cropped_texture(tex: Texture2D) -> Texture2D:
 	var key := tex.resource_path
 	if key != "" and key in _art_bounds_cache:
@@ -106,7 +215,12 @@ func _build_ui() -> void:
 		var slot_idx := i
 		panel.gui_input.connect(func(event: InputEvent):
 			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-				_on_slot_pressed(slot_idx)
+				# A held item waits for the release to tell a click from a drag,
+				# so grabbing it does not toggle selection (and click) first.
+				if slot_idx != 0 and Inventory.slots[slot_idx] != null:
+					_begin_drag(slot_idx)
+				else:
+					_on_slot_pressed(slot_idx)
 		)
 		var style := StyleBoxFlat.new()
 		style.bg_color = PARCHMENT_BG

@@ -75,11 +75,6 @@ corner_radius_bottom_left = 12
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_quest_check_off"]
 bg_color = Color(0.8, 0.68, 0.46, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.42, 0.28, 0.14, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
@@ -87,15 +82,12 @@ corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_quest_check_on"]
 bg_color = Color(0.97, 0.91, 0.78, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.42, 0.28, 0.14, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_quest_check_focus"]
 
 [node name="InfoPopup" type="CanvasLayer" unique_id=642113826]
 layer = 999
@@ -277,15 +269,20 @@ theme_override_constants/separation = 8
 custom_minimum_size = Vector2(170, 40)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_hover_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_pressed_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_hover_pressed_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_focus_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_colors/icon_normal_color = Color(0.32, 0.2, 0.08, 1)
-theme_override_colors/icon_hover_color = Color(0.42, 0.28, 0.14, 1)
+theme_override_colors/icon_hover_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_colors/icon_pressed_color = Color(0.32, 0.2, 0.08, 1)
-theme_override_colors/icon_hover_pressed_color = Color(0.42, 0.28, 0.14, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 16
+theme_override_styles/focus = SubResource("StyleBoxEmpty_quest_check_focus")
 theme_override_styles/normal = SubResource("StyleBoxFlat_quest_check_off")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_quest_check_on")
-theme_override_styles/hover = SubResource("StyleBoxFlat_quest_check_on")
+theme_override_styles/hover = SubResource("StyleBoxFlat_quest_check_off")
 theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_quest_check_on")
 button_pressed = true
 text = "INCOMPLETE"
@@ -294,15 +291,20 @@ text = "INCOMPLETE"
 custom_minimum_size = Vector2(170, 40)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_hover_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_pressed_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_hover_pressed_color = Color(0.32, 0.2, 0.08, 1)
+theme_override_colors/font_focus_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_colors/icon_normal_color = Color(0.32, 0.2, 0.08, 1)
-theme_override_colors/icon_hover_color = Color(0.42, 0.28, 0.14, 1)
+theme_override_colors/icon_hover_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_colors/icon_pressed_color = Color(0.32, 0.2, 0.08, 1)
-theme_override_colors/icon_hover_pressed_color = Color(0.42, 0.28, 0.14, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 16
+theme_override_styles/focus = SubResource("StyleBoxEmpty_quest_check_focus")
 theme_override_styles/normal = SubResource("StyleBoxFlat_quest_check_off")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_quest_check_on")
-theme_override_styles/hover = SubResource("StyleBoxFlat_quest_check_on")
+theme_override_styles/hover = SubResource("StyleBoxFlat_quest_check_off")
 theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_quest_check_on")
 button_pressed = true
 text = "COMPLETE"

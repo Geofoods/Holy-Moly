@@ -124,6 +124,8 @@ func _process(_delta: float) -> void:
 		return
 	_prompt.visible = _mole_nearby and not _transitioning
 	if _prompt.visible:
+		if prompt_text != "":
+			_prompt.text = MobileControls.adapt_prompt(prompt_text)
 		var p := _door_position() + prompt_offset
 		_prompt.offset_left = p.x - PROMPT_HALF_WIDTH
 		_prompt.offset_right = p.x + PROMPT_HALF_WIDTH

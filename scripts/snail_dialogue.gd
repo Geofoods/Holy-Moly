@@ -496,6 +496,8 @@ func _on_condition_met() -> void:
 func _process(delta: float) -> void:
 	if _label:
 		_label.visible = _mole_overlapping and not _dialogue_open and not _hushed
+		if _label.visible and prompt_text != "":
+			_label.text = MobileControls.adapt_prompt(prompt_text)
 	_update_facing()
 	_update_transformation_aura()
 	if _boss_active and not _boss_dying:

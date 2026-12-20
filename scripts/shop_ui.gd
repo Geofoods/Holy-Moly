@@ -269,7 +269,7 @@ func _build_ui() -> void:
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 24)
 	var hint := Label.new()
-	hint.text = "Press E or click to equip  |  ESC to close"
+	hint.text = _equip_hint()
 	hint.add_theme_color_override("font_color", COL_MUTED)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(hint)
@@ -487,7 +487,7 @@ func _refresh() -> void:
 		return
 
 	if _hint:
-		_hint.text = "Press E or click to equip  |  ESC to close"
+		_hint.text = _equip_hint()
 	var pages := _pages()
 	var total := maxi(pages.size(), 1)
 	_page = clampi(_page, 0, total - 1)
@@ -509,6 +509,11 @@ func _refresh() -> void:
 ## One row per occupied inventory slot. The mole only has four slots, so this
 ## never needs a pager. An empty inventory gets a hint line instead of a blank
 ## panel, which would look like a bug.
+func _equip_hint() -> String:
+	if MobileControls.enabled:
+		return "Press or click to equip"
+	return "Press E or click to equip  |  ESC to close"
+
 func _build_sell_rows() -> void:
 	var any := false
 	for i in Inventory.MAX_SLOTS:

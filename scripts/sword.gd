@@ -157,7 +157,7 @@ func _update_tile_highlight() -> void:
 	# Show the grid cursor whenever the mole can act on tiles, regardless of
 	# which aim-based item (shovel, staff, bomb, drill) is currently selected.
 	var mole := get_parent()
-	if not is_instance_valid(mole) or not mole.can_break or mole.is_digging or mole.is_tunneling:
+	if not is_instance_valid(mole) or not mole.get("can_break") or mole.get("is_digging") or mole.get("is_tunneling"):
 		tile_highlight.hide()
 		return
 	if is_swinging:

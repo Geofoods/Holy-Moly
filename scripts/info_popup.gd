@@ -247,6 +247,7 @@ func _select_entry(id: String) -> void:
 			icon_rect.custom_minimum_size = Vector2(96, 96)
 			icon_rect.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon_rect.modulate = entry.get("icon_tint", Color.WHITE)
 			if region.size != Vector2.ZERO:
 				var atlas := AtlasTexture.new()
 				atlas.atlas = tex

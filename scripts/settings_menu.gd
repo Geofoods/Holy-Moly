@@ -20,6 +20,25 @@ const MUSIC_BUS := &"Music"
 ## outright rather than asking for -inf dB (see _apply_bus_volume).
 const VOLUME_MUTED := 0.0001
 
+## Destinations for the debug level selector, in the order the dropdown lists them.
+const DEBUG_LEVELS: Array[Array] = [
+	["Mole Village", "res://scenes/molevillage.tscn"],
+	["Surface Caves", "res://scenes/tutorial.tscn"],
+	["Level 1 - The Surface Tunnels", "res://scenes/level1.tscn"],
+	["Level 2 - Ant Outskirts", "res://scenes/level_02.tscn"],
+	["Level 3 - Ant Nest", "res://scenes/level_03.tscn"],
+	["Level 4 - Goblin Outpost", "res://scenes/level_04.tscn"],
+	["Level 5 - Beetle Hollow", "res://scenes/level_05.tscn"],
+	["Level 6 - The Tangled Depths", "res://scenes/level_06.tscn"],
+	["Level 7 - The Slime Pits", "res://scenes/level_07.tscn"],
+	["Level 8 - Goblin Stronghold", "res://scenes/level_08.tscn"],
+	["Level 9 - The Queen's Hive", "res://scenes/level_hive.tscn"],
+	["Level 9 - The Corrupted Core", "res://scenes/level_09.tscn"],
+	["Level 10 - Crystal Switchback", "res://scenes/level_10.tscn"],
+	["Slime Valley", "res://scenes/Slime Valley.tscn"],
+	["The Arena", "res://scenes/The Arena.tscn"],
+]
+
 var is_open := false
 ## The tree's paused flag before this screen raised it. Opening from the pause
 ## menu happens on an already-paused tree, and that menu expects to still own the
@@ -31,6 +50,7 @@ var _was_paused_before := false
 @onready var _mobile_check: CheckBox = $CenterContainer/Panel/Margin/VBox/MobileControlsCheck
 @onready var _sfx_slider: HSlider = $CenterContainer/Panel/Margin/VBox/SoundEffectsRow/SoundEffectsSlider
 @onready var _music_slider: HSlider = $CenterContainer/Panel/Margin/VBox/MusicRow/MusicSlider
+@onready var _level_select: OptionButton = $CenterContainer/Panel/Margin/VBox/DebugRow/LevelSelect
 
 func _ready() -> void:
 	# Keep processing while the tree is paused: this screen is what pauses it
@@ -42,10 +62,14 @@ func _ready() -> void:
 	_panel.scale = Vector2(0.9, 0.9)
 	_panel.call_deferred("set", "pivot_offset", _panel.size / 2.0)
 	_dim.gui_input.connect(_on_dim_input)
+	for entry in DEBUG_LEVELS:
+		_level_select.add_item(entry[0])
 	# Prime the sliders before connecting, so setting them does not fire the
 	# change handlers, then apply the mix once at startup so it is right before
 	# this screen is ever opened. Progress has not read the save yet (see below),
 	# so these are the defaults until _on_audio_settings_loaded corrects them.
+	_style_slider(_sfx_slider)
+	_style_slider(_music_slider)
 	_sfx_slider.value = Progress.sfx_volume
 	_music_slider.value = Progress.music_volume
 	_sfx_slider.value_changed.connect(_on_sfx_volume_changed)
@@ -56,6 +80,42 @@ func _ready() -> void:
 	# Progress owns the saved levels and reads them in its own _ready, which runs
 	# after this one (autoload order), so adopt them once they have arrived.
 	Progress.audio_settings_loaded.connect(_on_audio_settings_loaded)
+
+## Dresses a volume slider in the parchment-and-brown look of the rest of the UI:
+## a tan groove with a brown outline, a gold fill up to the handle, and a round
+## cream knob that lights up under the cursor.
+func _style_slider(slider: HSlider) -> void:
+	var outline := Color(0.42, 0.28, 0.14, 1)
+	slider.add_theme_stylebox_override("slider", _slider_box(Color(0.8, 0.68, 0.46, 1), outline))
+	slider.add_theme_stylebox_override("grabber_area", _slider_box(Color(0.85, 0.58, 0.18, 1), outline))
+	slider.add_theme_stylebox_override("grabber_area_highlight", _slider_box(Color(0.95, 0.7, 0.25, 1), outline))
+	slider.add_theme_icon_override("grabber", _knob_texture(Color(0.97, 0.91, 0.78, 1), outline))
+	slider.add_theme_icon_override("grabber_highlight", _knob_texture(Color(1.0, 0.97, 0.88, 1), outline))
+	slider.add_theme_icon_override("grabber_disabled", _knob_texture(Color(0.8, 0.68, 0.46, 1), outline))
+	slider.custom_minimum_size.y = 44
+
+func _slider_box(fill: Color, outline: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.set_border_width_all(3)
+	box.border_color = outline
+	box.set_corner_radius_all(10)
+	box.content_margin_top = 11
+	box.content_margin_bottom = 11
+	return box
+
+func _knob_texture(fill: Color, outline: Color) -> Texture2D:
+	const SIZE := 40
+	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	var center := Vector2(SIZE, SIZE) / 2.0
+	for y in SIZE:
+		for x in SIZE:
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(center)
+			var color := Color(0, 0, 0, 0)
+			if d <= SIZE / 2.0 - 0.5:
+				color = outline if d > SIZE / 2.0 - 4.5 else fill
+			image.set_pixel(x, y, color)
+	return ImageTexture.create_from_image(image)
 
 ## Adopts the levels Progress read from disk. Needed because that autoload's
 ## _ready runs after this one, so the sliders were primed from the defaults.
@@ -131,6 +191,21 @@ func _on_mobile_controls_toggled(pressed: bool) -> void:
 	SFX.play_ui("ui_click", -6.0, 1.2)
 	MobileControls.set_enabled(pressed)
 	Progress.set_mobile_controls_override(pressed)
+
+## Debug level selector: jumps straight to the chosen scene.
+func _on_debug_go_pressed() -> void:
+	var idx := _level_select.selected
+	if idx < 0 or idx >= DEBUG_LEVELS.size():
+		return
+	SFX.play_ui("ui_click", -6.0, 1.2)
+	Progress.begin_debug_session()
+	is_open = false
+	visible = false
+	get_tree().paused = false
+	Progress.clear_respawn()
+	var transition := preload("res://scenes/scene_transition.tscn").instantiate()
+	get_tree().root.add_child(transition)
+	transition.change_to(DEBUG_LEVELS[idx][1])
 
 ## Backfills the SFX and Music buses if the bus layout does not already carry
 ## them, both routed to Master.

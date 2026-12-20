@@ -142,6 +142,8 @@ func _process(_delta: float) -> void:
 	if _prompt:
 		_prompt.visible = _mole_nearby and not _dialogue_open and dialogue_text != "" and not _hints_are_spent()
 		if _prompt.visible:
+			if prompt_text != "":
+				_prompt.text = MobileControls.adapt_prompt(prompt_text)
 			var p := global_position + prompt_offset
 			_prompt.offset_left = p.x - PROMPT_HALF_WIDTH
 			_prompt.offset_right = p.x + PROMPT_HALF_WIDTH
@@ -491,7 +493,7 @@ func _open_dialogue(text: String = "") -> void:
 	_dialogue_box.next_pressed.connect(_on_dialogue_done)
 	_dialogue_box.set_portrait(_portrait_texture(), modulate)
 	_dialogue_box.set_npc_name(npc_name)
-	_dialogue_box.show_text(text if not text.is_empty() else _text_for_area(), 0, 0, true, false)
+	_dialogue_box.show_text(MobileControls.adapt_prompt(text if not text.is_empty() else _text_for_area()), 0, 0, true, false)
 
 func _portrait_texture() -> Texture2D:
 	if portrait_texture:

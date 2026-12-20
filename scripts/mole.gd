@@ -927,7 +927,10 @@ func _physics_process(delta: float) -> void:
 	if climbing_talons_active and is_on_wall() and direction != 0 \
 			and signf(direction) == -signf(get_wall_normal().x) and velocity.y > 0.0:
 		velocity.y = 0.0
-	if taking_input and Input.is_action_just_pressed("ui_accept") and can_wall_jump:
+	var stick_jump: bool = Engine.get_meta(&"stick_jump_held", false)
+	var jump_pressed: bool = Input.is_action_just_pressed("ui_accept") \
+			or (stick_jump and Input.is_action_pressed("ui_accept"))
+	if taking_input and jump_pressed and can_wall_jump:
 		velocity.y = WALL_JUMP_VELOCITY
 		velocity.x = -_wall_coyote_dir * WALL_JUMP_PUSHBACK
 		_jump_held = true
@@ -938,7 +941,7 @@ func _physics_process(delta: float) -> void:
 		is_sideways_jump = true
 		air_time = 1.0
 		launched_from_jump = true
-	elif taking_input and Input.is_action_just_pressed("ui_accept") and can_jump:
+	elif taking_input and jump_pressed and can_jump:
 		velocity.y = JUMP_VELOCITY
 		_jump_held = true
 		_coyote_timer = 0.0

@@ -31,6 +31,7 @@ const ENTRIES: Array[Dictionary] = [
 		"name": "Ice Goblin",
 		"icon": "res://golblin.webp",
 		"icon_region": Rect2(0, 0, 620, 414),
+		"icon_tint": Color(0.55, 0.8, 1.35, 1.0),
 		"category": "Enemy",
 		"danger_level": 4,
 		"description": "A frost-charged goblin raider from the deeper caves, with an icy sheen and a colder throwing arm.",

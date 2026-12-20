@@ -125,6 +125,118 @@ var acorn_total := ACORN_LEVELS.size()
 var _hub_layer: CanvasLayer = null
 var _hub_label: Label = null
 
+## True while the settings menu's debug level selector has the player somewhere
+## they did not walk to. Nothing earned in a debug session is kept: saving is
+## switched off, and the progress, hotbar and shop are put back as they were when
+## the session began, as soon as the player returns to the title screen.
+const DEBUG_COINS := 99999
+var debug_session := false
+var _debug_backup := {}
+var _debug_banner: CanvasLayer = null
+
+const _DEBUG_PROGRESS_FIELDS: Array[String] = [
+	"acorns", "completed", "visited", "queen_defeated", "corrupted_defeated",
+	"boss_rush_cleared", "arena_completed", "shop_purchased", "item_sold",
+	"game_completed", "best_combo", "claimed_quests", "unlocked_quests",
+	"completed_banner_shown", "respawn_scene", "respawn_position",
+	"respawn_activated", "respawn_pending", "last_level_scene",
+	"move_hint_seen", "tutorial_done",
+]
+
+func begin_debug_session() -> void:
+	if debug_session:
+		return
+	var backup := {}
+	for field in _DEBUG_PROGRESS_FIELDS:
+		backup[field] = _copy_value(get(field))
+	backup["slots"] = Inventory.slots.duplicate()
+	backup["slot_counts"] = Inventory.slot_counts.duplicate()
+	backup["selected_slot"] = Inventory.selected_slot
+	backup["health"] = Inventory.player_health
+	backup["refund_chance"] = Inventory.refund_chance
+	backup["return_positions"] = Inventory.level_return_positions.duplicate()
+	backup["return_orders"] = Inventory.level_return_orders.duplicate()
+	backup["owned"] = Shop.owned.duplicate()
+	backup["melee"] = Shop.equipped_melee_id
+	backup["ranged"] = Shop.equipped_ranged_id
+	backup["ranged_active"] = Shop.ranged_active
+	backup["coins"] = Shop.coins
+	backup["shop_suppress"] = Shop.suppress_save
+	_debug_backup = backup
+	debug_session = true
+	Shop.suppress_save = true
+	Shop.coins_changed.connect(_on_debug_coins_changed)
+	Shop.coins = DEBUG_COINS
+	Shop.coins_changed.emit(Shop.coins)
+	_show_debug_banner()
+
+func end_debug_session() -> void:
+	if not debug_session:
+		return
+	debug_session = false
+	if Shop.coins_changed.is_connected(_on_debug_coins_changed):
+		Shop.coins_changed.disconnect(_on_debug_coins_changed)
+	if _debug_banner != null:
+		_debug_banner.queue_free()
+		_debug_banner = null
+	var backup := _debug_backup
+	_debug_backup = {}
+	for field in _DEBUG_PROGRESS_FIELDS:
+		set(field, _copy_value(backup[field]))
+	Inventory.slots = backup["slots"]
+	Inventory.slot_counts = backup["slot_counts"]
+	if Inventory.selected_slot != backup["selected_slot"]:
+		Inventory.selected_slot = backup["selected_slot"]
+	Inventory.player_health = backup["health"]
+	Inventory.refund_chance = backup["refund_chance"]
+	Inventory.level_return_positions = backup["return_positions"]
+	Inventory.level_return_orders = backup["return_orders"]
+	var owned: Array[String] = []
+	owned.assign(backup["owned"])
+	Shop.owned = owned
+	Shop.equipped_melee_id = backup["melee"]
+	Shop.equipped_ranged_id = backup["ranged"]
+	Shop.ranged_active = backup["ranged_active"]
+	Shop.coins = backup["coins"]
+	Shop.suppress_save = backup["shop_suppress"]
+	Shop.coins_changed.emit(Shop.coins)
+	Shop.loadout_changed.emit()
+	Inventory.slots_changed.emit([0, 1, 2, 3])
+	acorn_changed.emit()
+
+## A label pinned to the top centre of the screen above everything, so it is
+## obvious nothing earned right now will be kept.
+## Debug sessions have effectively unlimited coins: anything spent is topped
+## straight back up to the starting purse.
+func _on_debug_coins_changed(amount: int) -> void:
+	if debug_session and amount < DEBUG_COINS:
+		Shop.coins = DEBUG_COINS
+		Shop.coins_changed.emit(DEBUG_COINS)
+
+func _show_debug_banner() -> void:
+	if _debug_banner != null:
+		return
+	_debug_banner = CanvasLayer.new()
+	_debug_banner.layer = 120
+	var label := Label.new()
+	label.text = "DEBUG MODE"
+	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_override("font", load("res://Baby Doll.otf"))
+	label.add_theme_font_size_override("font_size", 36)
+	label.add_theme_color_override("font_color", Color(1.0, 0.25, 0.25))
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", 8)
+	_debug_banner.add_child(label)
+	add_child(_debug_banner)
+
+func _copy_value(value: Variant) -> Variant:
+	if value is Dictionary or value is Array:
+		return value.duplicate(true)
+	return value
+
 func _ready() -> void:
 	load_progress()
 	_build_hub_layer()
@@ -139,6 +251,8 @@ func _on_scene_changed() -> void:
 	if scene == null:
 		return
 	var path := str(scene.scene_file_path)
+	if debug_session and path == "res://scenes/intro.tscn":
+		end_debug_session()
 	mark_visited(path)
 	if path in _NON_LEVEL_SCENES:
 		return
@@ -406,6 +520,8 @@ func clear_save_data() -> void:
 	save_progress()
 
 func save_progress() -> void:
+	if debug_session:
+		return
 	var cfg := ConfigFile.new()
 	for p in acorns:
 		cfg.set_value("acorns", p, true)

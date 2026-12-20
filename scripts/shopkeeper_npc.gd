@@ -142,6 +142,8 @@ func _process(delta: float) -> void:
 	if not _prompt.visible:
 		return
 	var p := global_position + prompt_offset
+	if prompt_text != "":
+		_prompt.text = MobileControls.adapt_prompt(prompt_text)
 	_prompt.offset_left = p.x - PROMPT_HALF_WIDTH
 	_prompt.offset_right = p.x + PROMPT_HALF_WIDTH
 	_prompt.offset_top = p.y

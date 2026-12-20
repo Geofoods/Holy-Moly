@@ -232,6 +232,12 @@ func _user_agent_is_mobile(ua: String, touch_points: int) -> bool:
 			return true
 	return lower.contains("macintosh") and touch_points > 1
 
+## Touch players have no E key, so "PRESS E" prompts read just "PRESS" for them.
+func adapt_prompt(text: String) -> String:
+	if not enabled:
+		return text
+	return text.replace("PRESS E", "PRESS").replace("Press E", "Press").replace("press E", "press")
+
 func set_enabled(on: bool) -> void:
 	var changed := enabled != on
 	enabled = on
@@ -547,6 +553,7 @@ func _update_jump() -> void:
 	if want == _jump_held:
 		return
 	_jump_held = want
+	Engine.set_meta(&"stick_jump_held", want)
 	if want:
 		Input.action_press(&"ui_accept", 1.0)
 	else:
@@ -614,6 +621,7 @@ func _release_everything() -> void:
 			Input.action_release(action)
 	# The stick holds the jump down too (see _update_jump).
 	_jump_held = false
+	Engine.set_meta(&"stick_jump_held", false)
 	Input.action_release(&"ui_accept")
 	if InputMap.has_action(&"dig_slash"):
 		Input.action_release(&"dig_slash")

@@ -190,7 +190,7 @@ func _position_prompt(lit: bool) -> void:
 	var text := prompt_text
 	if lit:
 		text = "CHECKPOINT SET"
-	_prompt.text = text
+	_prompt.text = MobileControls.adapt_prompt(text)
 	_prompt.add_theme_color_override("font_color", PROMPT_COLOR_ACTIVE if lit else PROMPT_COLOR)
 	var at := global_position + prompt_offset
 	_prompt.offset_left = at.x - PROMPT_HALF_WIDTH
