@@ -14,10 +14,10 @@ corner_radius_top_left = 18
 corner_radius_top_right = 18
 corner_radius_bottom_right = 18
 corner_radius_bottom_left = 18
-content_margin_left = 40.0
-content_margin_top = 40.0
-content_margin_right = 40.0
-content_margin_bottom = 40.0
+content_margin_left = 28.0
+content_margin_top = 28.0
+content_margin_right = 28.0
+content_margin_bottom = 28.0
 shadow_color = Color(0, 0, 0, 0.45)
 shadow_size = 10
 
@@ -135,29 +135,29 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="PausePanel" type="PanelContainer" parent="CenterContainer" unique_id=1329555518]
-custom_minimum_size = Vector2(580, 0)
+custom_minimum_size = Vector2(500, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_pausebg")
 
 [node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer/PausePanel" unique_id=1558397815]
 layout_mode = 2
-theme_override_constants/separation = 40
+theme_override_constants/separation = 20
 
 [node name="TitleLabel" type="Label" parent="CenterContainer/PausePanel/VBoxContainer" unique_id=1129764051]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
 theme_override_fonts/font = ExtResource("2_myx47")
-theme_override_font_sizes/font_size = 56
+theme_override_font_sizes/font_size = 46
 text = "PAUSED"
 horizontal_alignment = 1
 
 [node name="ButtonContainer" type="VBoxContainer" parent="CenterContainer/PausePanel/VBoxContainer" unique_id=1732381094]
 layout_mode = 2
-theme_override_constants/separation = 30
+theme_override_constants/separation = 14
 alignment = 1
 
 [node name="ResumeButton" type="Button" parent="CenterContainer/PausePanel/VBoxContainer/ButtonContainer" unique_id=1696080540]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
@@ -171,7 +171,7 @@ theme_override_styles/focus = SubResource("StyleBoxFlat_resumebutton_hover")
 text = " RESUME "
 
 [node name="FieldGuideButton" type="Button" parent="CenterContainer/PausePanel/VBoxContainer/ButtonContainer"]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
@@ -185,7 +185,7 @@ theme_override_styles/focus = SubResource("StyleBoxFlat_fieldguidebutton_hover")
 text = " FIELD GUIDE "
 
 [node name="MapButton" type="Button" parent="CenterContainer/PausePanel/VBoxContainer/ButtonContainer"]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
@@ -200,7 +200,7 @@ tooltip_text = "Map and travel"
 text = " MAP "
 
 [node name="SettingsButton" type="Button" parent="CenterContainer/PausePanel/VBoxContainer/ButtonContainer"]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)
@@ -215,7 +215,7 @@ tooltip_text = "Settings and on-screen controls"
 text = " SETTINGS "
 
 [node name="MainMenuButton" type="Button" parent="CenterContainer/PausePanel/VBoxContainer/ButtonContainer" unique_id=726517987]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.32, 0.2, 0.08, 1)

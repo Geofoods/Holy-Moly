@@ -51,6 +51,12 @@ const SCREEN_MARGIN := 40.0
 
 const STICK_ACTIONS: Array[StringName] = [&"ui_left", &"ui_right", &"ui_up", &"ui_down"]
 
+## Scenes that keep the joystick but drop the dig/dash button (nothing to dig
+## or dash through in the village).
+const NO_DASH_SCENES := [
+	"res://scenes/molevillage.tscn",
+]
+
 ## Scenes without gameplay - the title screen and the end screens - where the
 ## on-screen controls would only sit on top of the UI. Turning the controls on
 ## from the main menu must not draw them over that menu; they appear once a
@@ -275,6 +281,12 @@ func _refresh_visibility() -> void:
 		and not HIDDEN_SCENES.has(_scene_path) and not _dialogue_open and not _paused
 	_refresh_field_guide_button()
 	_update_mouse_emulation()
+	if _buttons.has(&"dig_dash"):
+		var dash: Control = _buttons[&"dig_dash"]
+		var show_dash := not NO_DASH_SCENES.has(_scene_path)
+		if dash.visible and not show_dash:
+			_send(&"dig_dash", false)
+		dash.visible = show_dash
 	if not visible:
 		_release_everything()
 	elif _needs_mouse_release:
@@ -389,7 +401,8 @@ func is_over_control(pos: Vector2) -> bool:
 	if _stick_base.get_global_rect().has_point(pos):
 		return true
 	for action in _buttons:
-		if (_buttons[action] as Control).get_global_rect().has_point(pos):
+		var button := _buttons[action] as Control
+		if button.visible and button.get_global_rect().has_point(pos):
 			return true
 	return false
 
@@ -434,7 +447,8 @@ func _touch_begin(index: int, pos: Vector2) -> void:
 		_update_stick(pos)
 		return
 	for action in _buttons:
-		if (_buttons[action] as Control).get_global_rect().has_point(pos):
+		var button := _buttons[action] as Control
+		if button.visible and button.get_global_rect().has_point(pos):
 			_touches[index] = action
 			_send(action, true)
 			return
