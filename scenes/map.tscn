@@ -79,7 +79,7 @@ visible = false
 visible = false
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=71896557]
-layer = 2
+layer = 3
 
 [node name="PauseButton" type="Button" parent="CanvasLayer" unique_id=2042132586]
 anchors_preset = 1

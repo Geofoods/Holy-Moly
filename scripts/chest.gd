@@ -25,6 +25,7 @@ var player_nearby := false
 
 func _ready() -> void:
 	TapInteract.register(chest_sprite)
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, chest_sprite)
 	# Registered while still closed, so a blast or a drill bit can find an
 	# untouched chest and crack it without the player pressing the interact key.
 	# Membership moves to "opened_chest" once it is open (see _open_chest).

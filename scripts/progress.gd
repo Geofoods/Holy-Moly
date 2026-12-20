@@ -85,6 +85,11 @@ var music_volume := 1.0
 ## rather than a bool so "not chosen yet" stays distinguishable from "off".
 var mobile_controls_override := -1
 
+## Saved low performance mode switch. While on, point lights lose their shadows,
+## decorative lights are switched off and new particle effects are thinned out
+## (see _apply_low_performance).
+var low_performance := false
+
 ## Banked respawn station. `respawn_scene` is the scene the mole is set to
 ## arrive in, and the station in that scene works out the arrival spot from its
 ## own pad. `respawn_position` is where the mole stood when it banked the pad,
@@ -241,6 +246,9 @@ func _ready() -> void:
 	load_progress()
 	_build_hub_layer()
 	get_tree().scene_changed.connect(_on_scene_changed)
+	get_tree().node_added.connect(_on_node_added)
+	if low_performance:
+		_apply_low_performance()
 
 ## Records arrivals so the travel list can tell a place the mole has been from one
 ## it has not. Driven off the tree rather than off individual level scripts, so a
@@ -264,11 +272,15 @@ func _process(_delta: float) -> void:
 	var cs = get_tree().current_scene
 	if cs == null:
 		return
-	var path := str(cs.scene_file_path)
+	var path: String = cs.scene_file_path
 	if _hub_layer != null:
-		_hub_layer.visible = path == "res://scenes/map.tscn"
-		if _hub_layer.visible and _hub_label != null:
-			_hub_label.text = "ACORNS   %d / %d" % [acorns.size(), acorn_total]
+		var on_map := path == "res://scenes/map.tscn"
+		if _hub_layer.visible != on_map:
+			_hub_layer.visible = on_map
+		if on_map and _hub_label != null:
+			var text := "ACORNS   %d / %d" % [acorns.size(), acorn_total]
+			if _hub_label.text != text:
+				_hub_label.text = text
 
 func _build_hub_layer() -> void:
 	_hub_layer = CanvasLayer.new()
@@ -454,6 +466,59 @@ func set_mobile_controls_override(enabled: bool) -> void:
 	mobile_controls_override = 1 if enabled else 0
 	save_progress()
 
+## Turns low performance mode on or off and writes it to disk.
+func set_low_performance(enabled: bool) -> void:
+	low_performance = enabled
+	_apply_low_performance()
+	save_progress()
+
+func _apply_low_performance() -> void:
+	_visit_low_performance(get_tree().root)
+
+func _visit_low_performance(node: Node) -> void:
+	_adjust_node_for_performance(node)
+	for child in node.get_children():
+		_visit_low_performance(child)
+
+func _on_node_added(node: Node) -> void:
+	if low_performance and (node is PointLight2D or node is CPUParticles2D or node is GPUParticles2D):
+		# Effects set their properties right after add_child, so adjust after.
+		_adjust_node_for_performance.call_deferred(node)
+
+## Shadows off for lights; particle counts halved. The original values are kept
+## in metadata so switching the mode off restores them.
+func _adjust_node_for_performance(node: Node) -> void:
+	if not is_instance_valid(node):
+		return
+	if node is PointLight2D:
+		var light := node as PointLight2D
+		if low_performance:
+			if not light.has_meta("_full_shadow"):
+				light.set_meta("_full_shadow", light.shadow_enabled)
+			light.shadow_enabled = false
+			# Every extra light redraws everything it touches, which profiling
+			# showed to be the single biggest cost in a frame. The mole's own light
+			# stays on, since caves are unplayable without it; decorative lights
+			# (candles, the respawn pad) go dark.
+			if light.name != "MoleLight" and not light.has_meta("_full_enabled"):
+				light.set_meta("_full_enabled", light.enabled)
+				light.enabled = false
+		else:
+			if light.has_meta("_full_shadow"):
+				light.shadow_enabled = light.get_meta("_full_shadow")
+				light.remove_meta("_full_shadow")
+			if light.has_meta("_full_enabled"):
+				light.enabled = light.get_meta("_full_enabled")
+				light.remove_meta("_full_enabled")
+	elif node is CPUParticles2D or node is GPUParticles2D:
+		if low_performance:
+			if not node.has_meta("_full_amount"):
+				node.set_meta("_full_amount", node.amount)
+				node.amount = maxi(1, int(node.amount * 0.5))
+		elif node.has_meta("_full_amount"):
+			node.amount = node.get_meta("_full_amount")
+			node.remove_meta("_full_amount")
+
 func has_respawn() -> bool:
 	return not respawn_scene.is_empty() and ResourceLoader.exists(respawn_scene)
 
@@ -552,6 +617,7 @@ func save_progress() -> void:
 	cfg.set_value("audio", "sfx", sfx_volume)
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("settings", "mobile_controls", mobile_controls_override)
+	cfg.set_value("settings", "low_performance", low_performance)
 	cfg.save(SAVE_PATH)
 
 func load_progress() -> void:
@@ -596,6 +662,7 @@ func load_progress() -> void:
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
 	music_volume = clampf(float(cfg.get_value("audio", "music", 1.0)), 0.0, 1.0)
 	mobile_controls_override = int(cfg.get_value("settings", "mobile_controls", -1))
+	low_performance = bool(cfg.get_value("settings", "low_performance", false))
 	if mobile_controls_override not in [-1, 0, 1]:
 		# A hand-edited or future value falls back to auto-detection rather than
 		# leaving the controls in a state nothing can reason about.

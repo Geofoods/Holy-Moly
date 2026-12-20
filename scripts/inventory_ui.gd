@@ -381,7 +381,7 @@ func _update_slot(idx):
 ## just toggling selection; every other slot keeps the plain select/deselect
 ## behaviour.
 func _on_slot_pressed(slot_idx: int) -> void:
-	if slot_idx == 0 and _owned_weapons().size() > 1:
+	if slot_idx == 0 and Shop != null and not Shop.weapon_catalog.is_empty():
 		_open_weapon_picker()
 		return
 	if Inventory.selected_slot == slot_idx:
@@ -404,7 +404,7 @@ func _owned_weapons() -> Array:
 func _open_weapon_picker() -> void:
 	if Shop == null or _weapon_picker != null:
 		return
-	var weapons := _owned_weapons()
+	var weapons: Array = Shop.weapon_catalog
 	if weapons.is_empty():
 		return
 	# Choosing a weapon makes it the held weapon, so make slot 0 the active slot.
@@ -443,31 +443,83 @@ func _open_weapon_picker() -> void:
 	title.add_theme_color_override("font_color", PARCHMENT_TEXT)
 	panel.add_child(title)
 
+	# The list pops out of the weapon slot: the panel grows from its bottom edge
+	# and each row springs open after the one before it.
+	panel.pivot_offset = Vector2(width / 2.0, height)
+	panel.scale = Vector2(0.3, 0.3)
+	panel.modulate.a = 0.0
+	var pop := create_tween().set_parallel(true)
+	pop.tween_property(panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	pop.tween_property(panel, "modulate:a", 1.0, 0.12)
 	for i in weapons.size():
-		panel.add_child(_make_weapon_row(weapons[i], Vector2(pad, title_h + i * row_h), width - pad * 2.0, row_h - 8.0))
+		var row := _make_weapon_row(weapons[i], Vector2(pad, title_h + i * row_h), width - pad * 2.0, row_h - 8.0)
+		panel.add_child(row)
+		row.pivot_offset = row.size / 2.0
+		row.scale = Vector2.ZERO
+		pop.tween_property(row, "scale", Vector2.ONE, 0.25).set_delay(0.05 + i * 0.06) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _make_weapon_row(w: WeaponData, pos: Vector2, row_width: float, row_h: float) -> Button:
-	var equipped := Shop.is_active_weapon(w.id)
+	var owned := Shop.owns(w.id)
+	var equipped := owned and Shop.is_active_weapon(w.id)
 	var btn := Button.new()
 	btn.position = pos
 	btn.size = Vector2(row_width, row_h)
-	btn.text = w.display_name + ("  -  equipped" if equipped else "")
-	btn.tooltip_text = w.description
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.add_theme_font_override("font", HOTBAR_FONT)
 	btn.add_theme_font_size_override("font_size", 18)
-	btn.add_theme_color_override("font_color", PARCHMENT_TEXT)
-	btn.add_theme_color_override("font_hover_color", PARCHMENT_TEXT)
-	btn.add_theme_color_override("font_pressed_color", PARCHMENT_TEXT)
-	var bg := Color(0.86, 0.95, 0.82) if equipped else PARCHMENT_BG
-	btn.add_theme_stylebox_override("normal", _picker_row_style(bg))
-	btn.add_theme_stylebox_override("hover", _picker_row_style(bg.lightened(0.12)))
-	btn.add_theme_stylebox_override("pressed", _picker_row_style(bg.darkened(0.08)))
+	var locked_bg := Color(0.2, 0.14, 0.08)
+	if owned:
+		btn.text = w.display_name + ("  -  equipped" if equipped else "")
+		btn.tooltip_text = w.description
+		btn.add_theme_color_override("font_color", PARCHMENT_TEXT)
+		btn.add_theme_color_override("font_hover_color", PARCHMENT_TEXT)
+		btn.add_theme_color_override("font_pressed_color", PARCHMENT_TEXT)
+		var bg := Color(0.86, 0.95, 0.82) if equipped else PARCHMENT_BG
+		btn.add_theme_stylebox_override("normal", _picker_row_style(bg))
+		btn.add_theme_stylebox_override("hover", _picker_row_style(bg.lightened(0.12)))
+		btn.add_theme_stylebox_override("pressed", _picker_row_style(bg.darkened(0.08)))
+		btn.pressed.connect(func() -> void:
+			Shop.equip(w.id)
+			_close_weapon_picker()
+		)
+	else:
+		btn.text = "???"
+		btn.tooltip_text = "Locked"
+		btn.disabled = true
+		btn.add_theme_color_override("font_disabled_color", Color(0.6, 0.5, 0.36))
+		btn.add_theme_stylebox_override("disabled", _picker_row_style(locked_bg))
 	btn.add_theme_stylebox_override("focus", _picker_row_style(Color(0, 0, 0, 0)))
-	btn.pressed.connect(func() -> void:
-		Shop.equip(w.id)
-		_close_weapon_picker()
-	)
+	btn.add_child(_make_weapon_row_icon(w, owned, row_h))
 	return btn
+
+## The row's icon. A weapon the mole doesn't own yet is drawn as a flat black
+## silhouette of itself, so you can see something is there to unlock.
+func _make_weapon_row_icon(w: WeaponData, owned: bool, row_h: float) -> Control:
+	var icon_size := row_h - 10.0
+	var holder: Control
+	if w.weapon_type == WeaponData.Type.RANGED:
+		holder = Control.new()
+		holder.set_script(preload("res://scripts/weapon_icon.gd"))
+		holder.icon_color = w.icon_color
+	else:
+		var tex := TextureRect.new()
+		var item: ItemData = Inventory.SHOVEL_ITEM
+		tex.texture = _cropped_texture(item.icon_texture) if item.icon_texture else _make_colored_texture(w.icon_color)
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.self_modulate = w.icon_color
+		tex.pivot_offset = Vector2(icon_size, icon_size) / 2.0
+		tex.rotation_degrees = 45.0
+		tex.scale = Vector2.ONE * 1.3
+		holder = tex
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.size = Vector2(icon_size, icon_size)
+	holder.position = Vector2(10.0, 5.0)
+	if not owned:
+		holder.modulate = Color(0, 0, 0, 1)
+		holder.self_modulate = Color.WHITE
+	return holder
 
 ## Sits the list just above the melee slot, kept on screen when the hotbar is
 ## near an edge.
@@ -502,4 +554,5 @@ func _picker_row_style(bg: Color) -> StyleBoxFlat:
 	s.border_color = PARCHMENT_BORDER
 	s.set_border_width_all(2)
 	s.set_corner_radius_all(6)
+	s.content_margin_left = 54.0
 	return s

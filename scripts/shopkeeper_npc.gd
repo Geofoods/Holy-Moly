@@ -95,6 +95,7 @@ var _settled := false
 func _ready() -> void:
 	_sprite = get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
 	TapInteract.register(_sprite)
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, _sprite)
 	_interact_area = get_node_or_null("InteractionArea") as Area2D
 	Shop.shop_closed.connect(_on_shop_closed)
 	Shop.purchased.connect(_on_shop_purchased)

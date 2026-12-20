@@ -23,6 +23,7 @@ var _notification_cooldown := 0.0
 const PLACEHOLDER_SIZE := 48
 
 func _ready() -> void:
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, sprite)
 	if item_data:
 		if item_data.icon_texture:
 			sprite.texture = item_data.icon_texture

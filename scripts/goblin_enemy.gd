@@ -31,6 +31,7 @@ var _base_scale_x: float
 var _health_bar: Node2D = null
 
 func _ready() -> void:
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, visual)
 	hurtbox.area_entered.connect(_on_hurtbox_area_entered)
 	hurtbox.add_to_group("enemy_hurtbox")
 	visual.z_index = 1

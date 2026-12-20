@@ -285,6 +285,7 @@ func _ready() -> void:
 	if not can_break and has_node("Weapon"):
 		$Weapon.hide()
 	_setup_ranged_weapon()
+	_setup_outlines()
 	_refresh_weapon_visibility()
 	Shop.loadout_changed.connect(_refresh_weapon_visibility)
 	_play_respawn_arrival()
@@ -736,6 +737,23 @@ func _update_held_item() -> void:
 	if has_node("HeldDrill"):
 		$HeldDrill.visible = (item != null and item.item_name == "Drill")
 
+## Beige see-through outlines of the mole and its shovel, drawn above the world
+## so they stay readable behind terrain (see player_outline.gd).
+func _setup_outlines() -> void:
+	# Layer 2 sits above the world canvas (and its cave CanvasModulate) and the
+	# vignette on layer 1, but below the HUD layers (3 and up). It follows the
+	# camera like the world does.
+	var layer := CanvasLayer.new()
+	layer.name = "OutlineLayer"
+	layer.layer = 2
+	layer.follow_viewport_enabled = true
+	add_child(layer)
+	var outline_script: Script = preload("res://scripts/player_outline.gd")
+	if has_node("AnimatedSprite2D"):
+		outline_script.new().attach($AnimatedSprite2D, layer)
+	if has_node("Weapon/Sprite2D"):
+		outline_script.new().attach($Weapon/Sprite2D, layer)
+
 func _setup_ranged_weapon() -> void:
 	if has_node("RangedWeapon"):
 		return
@@ -941,7 +959,9 @@ func _physics_process(delta: float) -> void:
 		is_sideways_jump = true
 		air_time = 1.0
 		launched_from_jump = true
-	elif taking_input and jump_pressed and can_jump:
+	# Holding jump keeps hopping: the mole jumps again the moment it lands.
+	# Wall jumps still want a fresh press, so a held button does not climb walls.
+	elif taking_input and (jump_pressed or Input.is_action_pressed("ui_accept")) and can_jump:
 		velocity.y = JUMP_VELOCITY
 		_jump_held = true
 		_coyote_timer = 0.0

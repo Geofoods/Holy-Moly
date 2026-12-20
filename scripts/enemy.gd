@@ -60,6 +60,7 @@ var _asleep := false
 var _health_bar: Node2D = null
 
 func _ready() -> void:
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, visual)
 	hurtbox.area_entered.connect(_on_hurtbox_area_entered)
 	hitbox.body_entered.connect(_on_hitbox_body_entered)
 	hitbox.body_exited.connect(_on_hitbox_body_exited)

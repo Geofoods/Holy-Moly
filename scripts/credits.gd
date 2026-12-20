@@ -283,12 +283,14 @@ func _process(delta: float) -> void:
 ## screen, so a credit arrives instead of simply being already there.
 func _fade_entries() -> void:
 	var line: float = size.y * ENTRY_FADE_LINE
-	for entry in _entries:
+	for entry in _entries.duplicate():
 		if entry.get_meta("faded", false):
+			_entries.erase(entry)
 			continue
 		if entry.global_position.y >= line:
 			continue
 		entry.set_meta("faded", true)
+		_entries.erase(entry)
 		var tween := create_tween()
 		tween.tween_property(entry, "modulate:a", 1.0, ENTRY_FADE).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 

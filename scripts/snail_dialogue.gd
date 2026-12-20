@@ -137,6 +137,8 @@ const BOSS_ICE_LASER_DAMAGE := 2.0
 const BOSS_ICE_LASER_FROST_DURATION := 7.0
 const BOSS_ICE_LASER_FROST_FADE_TIME := 1.8
 const BOSS_ICE_LASER_ICE_TEXTURE := preload("res://sprites/iceoverlay.png")
+## Nudges the frost up so it sits flush on the tiles instead of a few pixels low.
+const BOSS_ICE_LASER_FROST_OFFSET := Vector2(0, -6)
 ## The ice beam and its lights are the same purple laser with the heat taken out:
 ## cyan light on the beam, white where it is thickest.
 const BOSS_ICE_LASER_LIGHT_COLOR := Color(0.45, 0.82, 1.0, 1.0)
@@ -366,6 +368,7 @@ func _ready() -> void:
 		zone.body_exited.connect(_on_body_exited)
 	_sprite = get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
 	TapInteract.register(_sprite)
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, _sprite)
 	if _sprite:
 		_original_sprite_scale = _sprite.scale
 		var sprite_texture := _current_sprite_texture()
@@ -1703,7 +1706,7 @@ func _freeze_tiles_along_boss_ice_laser(start: Vector2, finish: Vector2) -> void
 			overlay.tilemap = tilemap
 			overlay.cell = cell
 			overlay.texture = BOSS_ICE_LASER_ICE_TEXTURE
-			overlay.position = tilemap.to_global(tilemap.map_to_local(cell))
+			overlay.position = tilemap.to_global(tilemap.map_to_local(cell)) + BOSS_ICE_LASER_FROST_OFFSET
 			overlay.scale = tile_world_size / BOSS_ICE_LASER_ICE_TEXTURE.get_size()
 			overlay.modulate = Color(1.0, 1.0, 1.0, randf_range(0.6, 0.9))
 			frost_layer.add_child(overlay)

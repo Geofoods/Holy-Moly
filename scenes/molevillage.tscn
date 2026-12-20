@@ -71,7 +71,7 @@ zoom = Vector2(0.65, 0.65)
 position_smoothing_enabled = true
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=71896557]
-layer = 2
+layer = 3
 
 [node name="heart" parent="CanvasLayer" unique_id=1207891791 instance=ExtResource("6_mx67j")]
 position = Vector2(117.99999, 113.99999)

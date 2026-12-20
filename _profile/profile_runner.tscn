@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://_profile/profile_runner.gd" id="1"]
+
+[node name="ProfileRunner" type="Node"]
+script = ExtResource("1")

@@ -52,6 +52,8 @@ var _was_paused_before := false
 @onready var _music_slider: HSlider = $CenterContainer/Panel/Margin/VBox/MusicRow/MusicSlider
 @onready var _level_select: OptionButton = $CenterContainer/Panel/Margin/VBox/DebugRow/LevelSelect
 
+var _low_perf_check: CheckBox = null
+
 func _ready() -> void:
 	# Keep processing while the tree is paused: this screen is what pauses it
 	# when opened from a level, and its own Buttons still have to work.
@@ -65,6 +67,16 @@ func _ready() -> void:
 	for entry in DEBUG_LEVELS:
 		_level_select.add_item(entry[0])
 	_style_level_popup()
+	_low_perf_check = _mobile_check.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as CheckBox
+	_low_perf_check.name = "LowPerformanceCheck"
+	_low_perf_check.text = "LOW PERFORMANCE MODE"
+	_low_perf_check.tooltip_text = "Turns off light shadows and decorative lights and thins out particle effects to help slower devices. The choice is saved."
+	_low_perf_check.button_pressed = false
+	_mobile_check.custom_minimum_size.y = 64
+	_low_perf_check.custom_minimum_size.y = 64
+	_mobile_check.get_parent().add_child(_low_perf_check)
+	_mobile_check.get_parent().move_child(_low_perf_check, _mobile_check.get_index() + 1)
+	_low_perf_check.toggled.connect(_on_low_performance_toggled)
 	# Prime the sliders before connecting, so setting them does not fire the
 	# change handlers, then apply the mix once at startup so it is right before
 	# this screen is ever opened. Progress has not read the save yet (see below),
@@ -174,6 +186,7 @@ func open() -> void:
 	# Start from the state the controls are actually in, silently, so opening the
 	# screen does not fire the toggled handler and its click sound.
 	_mobile_check.set_pressed_no_signal(MobileControls.enabled)
+	_low_perf_check.set_pressed_no_signal(Progress.low_performance)
 	visible = true
 	_dim.modulate.a = 0.0
 	_panel.modulate.a = 0.0
@@ -226,6 +239,10 @@ func _on_mobile_controls_toggled(pressed: bool) -> void:
 	MobileControls.set_enabled(pressed)
 	Progress.set_mobile_controls_override(pressed)
 
+func _on_low_performance_toggled(pressed: bool) -> void:
+	SFX.play_ui("ui_click", -6.0, 1.2)
+	Progress.set_low_performance(pressed)
+
 ## Debug level selector: jumps straight to the chosen scene.
 func _on_debug_go_pressed() -> void:
 	var idx := _level_select.selected
@@ -237,6 +254,8 @@ func _on_debug_go_pressed() -> void:
 	visible = false
 	get_tree().paused = false
 	Progress.clear_respawn()
+	Inventory.level_return_positions.clear()
+	Inventory.level_return_orders.clear()
 	var transition := preload("res://scenes/scene_transition.tscn").instantiate()
 	get_tree().root.add_child(transition)
 	transition.change_to(DEBUG_LEVELS[idx][1])

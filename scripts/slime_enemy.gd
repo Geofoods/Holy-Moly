@@ -31,6 +31,7 @@ var _mole_in_contact := false
 var _health_bar: Node2D = null
 
 func _ready() -> void:
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, visual)
 	if can_be_big and randf() < BIG_CHANCE:
 		is_big = true
 		splits_on_death = true

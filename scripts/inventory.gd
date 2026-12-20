@@ -39,7 +39,7 @@ var level_return_orders: Dictionary = {}
 var _return_sequence := 0
 
 func set_level_return_position(path: String, pos: Vector2) -> void:
-	if not path.is_empty():
+	if not path.is_empty() and not Progress.debug_session:
 		level_return_positions[path] = pos
 		level_return_orders[path] = _return_sequence
 		_return_sequence += 1

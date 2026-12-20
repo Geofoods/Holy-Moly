@@ -33,6 +33,7 @@ var _mole_in_contact := false
 var _health_bar: Node2D = null
 
 func _ready() -> void:
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, visual)
 	hurtbox.area_entered.connect(_on_hurtbox_area_entered)
 	hurtbox.body_entered.connect(_on_body_entered)
 	hurtbox.body_exited.connect(_on_body_exited)
@@ -159,7 +160,7 @@ func _break_tiles_on_collision() -> void:
 		if collider is TileMap:
 			var tilemap := collider as TileMap
 			var tile_pos := tilemap.local_to_map(tilemap.to_local(collision.get_position()))
-			var sfx = load("res://scripts/tile_break_sfx.gd")
+			var sfx = preload("res://scripts/tile_break_sfx.gd")
 			if tilemap.get_cell_source_id(0, tile_pos) != -1:
 				sfx.break_tile(tilemap, tile_pos, get_parent())
 			else:

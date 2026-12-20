@@ -130,6 +130,7 @@ var _indicator_layer: CanvasLayer = null
 var _indicator_arrow: Polygon2D = null
 
 func _ready() -> void:
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, anim)
 	add_to_group(&"boss")
 	_create_heart_glow()
 	anim.stop()

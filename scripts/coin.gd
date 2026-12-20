@@ -83,9 +83,9 @@ func _try_merge() -> bool:
 			continue
 		if not (c is RigidBody2D):
 			continue
-		if bool(c.get("_consumed")) or bool(c.get("_is_merging")):
+		if global_position.distance_squared_to((c as Node2D).global_position) > MERGE_RADIUS * MERGE_RADIUS:
 			continue
-		if global_position.distance_to((c as Node2D).global_position) > MERGE_RADIUS:
+		if bool(c.get("_consumed")) or bool(c.get("_is_merging")):
 			continue
 		near.append(c)
 	if near.size() + 1 < MERGE_COUNT:

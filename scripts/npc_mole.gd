@@ -84,6 +84,7 @@ var _dig_cooldown := 0.0
 func _ready() -> void:
 	_sprite = get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
 	TapInteract.register(_sprite)
+	preload("res://scripts/player_outline.gd").new().attach_colored(self, _sprite)
 	_edge_ray = get_node_or_null("EdgeRay") as RayCast2D
 	_interact_area = get_node_or_null("InteractionArea") as Area2D
 	if _interact_area:

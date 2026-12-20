@@ -170,9 +170,9 @@ func _update_tile_highlight() -> void:
 	var mouse_global := _aim_pos()
 	var tile_pos := tilemap.local_to_map(tilemap.to_local(mouse_global))
 	var col := _highlight_color(tilemap, tile_pos)
-	tile_highlight.modulate.r = col.r
-	tile_highlight.modulate.g = col.g
-	tile_highlight.modulate.b = col.b
+	var tinted := Color(col.r, col.g, col.b, tile_highlight.modulate.a)
+	if tile_highlight.modulate != tinted:
+		tile_highlight.modulate = tinted
 	# The strike breaks cells starting at the aimed tile minus a half-footprint,
 	# so the outline is nudged to sit over that whole swath (equal for a 1x1, half
 	# a block across for a 2x2).
@@ -199,7 +199,9 @@ func _block_state(tilemap: TileMap, tile_pos: Vector2i) -> int:
 		return BlockState.AIR
 	if source_id != -1:
 		var tile_data := tilemap.get_cell_tile_data(0, tile_pos)
-		if tile_data and tile_data.get_custom_data("bedrock"):
+		# Some tilesets (the houses') have no bedrock field at all; asking for it
+		# anyway logs an error on every frame the cursor is over a tile.
+		if tile_data and tile_data.has_custom_data("bedrock") and tile_data.get_custom_data("bedrock"):
 			return BlockState.UNMINEABLE
 	return BlockState.MINEABLE
 
