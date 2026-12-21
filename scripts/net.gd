@@ -169,14 +169,16 @@ func is_party_scene(path: String) -> bool:
 ## Opens a room on the relay. The code arrives a moment later through
 ## roster_changed (see _on_room_hosted).
 func host_room() -> Error:
+	close_session()
 	var peer := RelayPeer.new()
-	_begin(peer)
 	peer.room_hosted.connect(_on_room_hosted)
+	# The connection is started before the peer is handed to the multiplayer
+	# API: Godot rejects a peer that is not already connecting.
 	var err: Error = peer.host_room(RELAY_URL)
 	if err != OK:
 		last_error = peer.error_message
-		close_session()
 		return err
+	_begin(peer)
 	roster_changed.emit()
 	return OK
 
@@ -186,13 +188,13 @@ func join_room(code: String) -> Error:
 	if clean.is_empty():
 		last_error = "ENTER A ROOM CODE FIRST"
 		return ERR_INVALID_PARAMETER
+	close_session()
 	var peer := RelayPeer.new()
-	_begin(peer)
 	var err: Error = peer.join_room(RELAY_URL, clean)
 	if err != OK:
 		last_error = peer.error_message
-		close_session()
 		return err
+	_begin(peer)
 	roster_changed.emit()
 	return OK
 
