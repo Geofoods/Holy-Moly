@@ -2,6 +2,24 @@ extends Node
 
 enum TileType { DIRT, STONE, CORRUPTED, CRYSTAL, MUSHROOM, WOOD }
 
+## Co-op (see net.gd). Raised while a co-op partner's break is being replayed
+## here, so it is not reported straight back to them.
+static var applying_remote := false
+## Raised while a late arrival catches up on a level's earlier breaks: the tiles
+## go, but without a flurry of sounds, debris and screen shake.
+static var silent := false
+
+## Hands a break that started on this peer to the co-op session, if one is up.
+static func _report_break(tilemap: TileMap, tile_pos: Vector2i, force: bool, layer: int) -> void:
+	if applying_remote or not is_instance_valid(tilemap):
+		return
+	var tree := tilemap.get_tree()
+	if tree == null:
+		return
+	var net := tree.root.get_node_or_null("Net")
+	if net != null and net.has_method("report_tile_break"):
+		net.report_tile_break(tilemap, tile_pos, force, layer)
+
 ## Finds the level's terrain map from anywhere inside the scene. Blasts are often
 ## spawned into a container -- the Level Editor puts goblin mushrooms under
 ## `Entities` -- so looking only at the blast's direct parent misses the TileMap
@@ -328,6 +346,7 @@ static func break_tile(tilemap: TileMap, tile_pos: Vector2i, parent: Node, force
 		_break_opened_chests_near(parent, world_pos)
 		return
 	var atlas_coords := tilemap.get_cell_atlas_coords(0, tile_pos)
+	_report_break(tilemap, tile_pos, force, -1)
 
 	_break_single_tile(tilemap, tile_pos, atlas_coords, parent, force, debris_z, suction_center, suction)
 	if suction:
@@ -339,7 +358,7 @@ static func break_tile(tilemap: TileMap, tile_pos: Vector2i, parent: Node, force
 	var tree := parent.get_tree()
 	if tree:
 		var mole := tree.get_first_node_in_group("mole")
-		if mole and mole.has_method("screen_shake"):
+		if mole and mole.has_method("screen_shake") and not silent:
 			mole.screen_shake(4.0, 0.1)
 
 	_break_decoration_tile(tilemap, tile_pos, parent, debris_z, suction_center, suction)
@@ -361,6 +380,9 @@ static func break_tile(tilemap: TileMap, tile_pos: Vector2i, parent: Node, force
 	_break_stuff_above(tilemap, tile_pos, parent, debris_z)
 
 static func break_decoration_tile(tilemap: TileMap, tile_pos: Vector2i, parent: Node, debris_z: int = DEBRIS_Z, suction_center: Vector2 = Vector2.ZERO, suction: bool = false, layer_index: int = 1) -> void:
+	if layer_index >= 1 and tilemap.get_layers_count() > layer_index \
+			and tilemap.get_cell_source_id(layer_index, tile_pos) != -1:
+		_report_break(tilemap, tile_pos, false, layer_index)
 	_break_decoration_tile(tilemap, tile_pos, parent, debris_z, suction_center, suction, layer_index)
 	var world_pos := tilemap.to_global(tilemap.map_to_local(tile_pos))
 	_break_opened_chests_near(parent, world_pos)
@@ -426,6 +448,9 @@ static func _break_decoration_tile(tilemap: TileMap, tile_pos: Vector2i, parent:
 static func _break_single_decoration_tile(tilemap: TileMap, tile_pos: Vector2i, atlas_coords: Vector2i, parent: Node, debris_z: int = DEBRIS_Z, suction_center: Vector2 = Vector2.ZERO, suction: bool = false, layer_index: int = 1) -> void:
 	var source_id := tilemap.get_cell_source_id(layer_index, tile_pos)
 	if source_id == -1:
+		return
+	if silent:
+		tilemap.erase_cell(layer_index, tile_pos)
 		return
 
 	var tile_type := get_tile_type(atlas_coords)
@@ -503,6 +528,9 @@ static func _break_single_tile(tilemap: TileMap, tile_pos: Vector2i, atlas_coord
 		return
 	var tile_data := tilemap.get_cell_tile_data(0, tile_pos)
 	if not force and tile_data and tile_data.get_custom_data("bedrock"):
+		return
+	if silent:
+		tilemap.erase_cell(0, tile_pos)
 		return
 
 	var tile_type := get_tile_type(atlas_coords)

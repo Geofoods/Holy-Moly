@@ -85,6 +85,10 @@ func _run() -> void:
 				o.material = null
 			for i in 3:
 				await get_tree().process_frame
+		if OS.get_cmdline_user_args().has("settings"):
+			SettingsMenu.open()
+			for i in 40:
+				await get_tree().process_frame
 		if OS.get_cmdline_user_args().has("tint"):
 			var seen := {}
 			for o in get_tree().root.find_children("Outline", "Sprite2D", true, false):

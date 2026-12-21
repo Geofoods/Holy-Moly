@@ -1,78 +1,121 @@
 extends Node
-## Session manager for the online PvP mode.
-##
-## Holy Moley is a single-player campaign, so this mode is deliberately
-## self-contained: nothing here touches Inventory, Progress, Shop, Quests or
-## LevelData, and the arena can be entered without a run in progress.
+## Co-op session for the story mode: friends join one host and play the campaign
+## levels together.
 ##
 ## Transport is Godot's built-in ENetMultiplayerPeer - a host opens a server and
 ## everyone else joins by address. ENet needs a real UDP socket, which the HTML5
 ## export does not have, so the browser build hides the mode (see intro.gd).
 ##
-## Authority model, which pvp_arena.gd and pvp_player.gd both lean on:
-##   - the server (peer 1) owns the roster, the scores and the start/rematch
-##     hand-off. Clients never write to `players` themselves.
-##   - every peer instantiates one node per roster entry, but each node is
-##     authoritative on its own peer only, so per-frame movement never crosses
-##     the network. See pvp_player.gd.
-##   - a swing is scored exactly once: the attacker's client detects the hit and
-##     reports it to the victim's client, which applies it to itself.
+## How a session plays:
+##   - every player keeps their own save, inventory, shop and hearts, and runs
+##     their own copy of each level. Nothing here takes over the campaign.
+##   - the host leads. Whenever the host arrives in a level, everyone else is
+##     pulled into the same level and dropped next to the host. Anyone can still
+##     wander off through a door on their own.
+##   - each player streams their mole's position and animation, and everyone in
+##     the same level sees the others as a tinted, name-tagged mole (see
+##     coop_puppet.gd).
+##   - dug tiles and killed enemies are shared between players in the same level.
+##     The host keeps a log of both per level, so someone arriving later sees the
+##     level as the others left it. A level's log is dropped once nobody is in it,
+##     so walking back into an empty level starts it fresh, as in single player.
+
+const TileBreakSFX := preload("res://scripts/tile_break_sfx.gd")
+const Puppet := preload("res://scripts/coop_puppet.gd")
 
 ## Well clear of the game's own ports and of common service defaults.
 const DEFAULT_PORT := 27015
-const MAX_PLAYERS := 4
-const DEFAULT_KILLS_TO_WIN := 5
-const ARENA_SCENE := "res://scenes/pvp_arena.tscn"
+## Clients, on top of the host.
+const MAX_CLIENTS := 3
 const MENU_SCENE := "res://scenes/multiplayer_menu.tscn"
 const TITLE_SCENE := "res://scenes/intro.tscn"
+const START_SCENE := "res://scenes/molevillage.tscn"
 const TRANSITION_SCENE := "res://scenes/scene_transition.tscn"
 const DEFAULT_NAME := "MOLE"
+const FONT_PATH := "res://Baby Doll.otf"
 
-## Distinct tints so the moles in one arena stay tellable apart. Each joiner
+## Scenes the party never travels to together: menus, the editor and the end
+## screens. A host dying does not drag everyone to the game over screen.
+const SOLO_SCENES := [
+	"res://scenes/intro.tscn",
+	"res://scenes/multiplayer_menu.tscn",
+	"res://scenes/game_over.tscn",
+	"res://scenes/win_screen.tscn",
+	"res://scenes/credits.tscn",
+	"res://scenes/level_editor.tscn",
+	"res://scenes/level_browser.tscn",
+	"res://scenes/community_play.tscn",
+]
+
+## Mole state packets per second.
+const STATE_RATE := 20.0
+## How often enemies are rescanned (new ones spawn) and empty levels' logs pruned.
+const SCAN_INTERVAL := 1.0
+## Frames to let a freshly loaded level settle before catching it up.
+const ARRIVAL_SETTLE_FRAMES := 3
+
+## Distinct tints so the moles in one level stay tellable apart. Each joiner
 ## takes the lowest free slot, so a colour is only reused once someone leaves.
 const PLAYER_COLORS: Array[Color] = [
 	Color(1.0, 1.0, 1.0),
-	Color(1.0, 0.5, 0.5),
-	Color(0.55, 0.8, 1.0),
-	Color(0.7, 1.0, 0.55),
-	Color(1.0, 0.85, 0.45),
+	Color(1.0, 0.6, 0.6),
+	Color(0.6, 0.82, 1.0),
+	Color(0.72, 1.0, 0.6),
 ]
 
 signal roster_changed
-signal match_started
-## Fired on every peer once the whole roster's arenas exist, so the fighters can
-## be placed at the same moment everywhere.
-signal players_spawned
-signal match_over(winner_id: int)
 signal session_ended(reason: String)
 
-## peer id -> {"name": String, "color_idx": int, "score": int, "spawn": int}
-## Server-authoritative. Clients only ever replace this wholesale from a roster
-## broadcast, so there is no field to drift out of sync.
+## peer id -> {"name": String, "color_idx": int}. Server-authoritative: clients
+## only ever replace it wholesale from a roster broadcast.
 var players: Dictionary = {}
 var local_name := DEFAULT_NAME
-var kills_to_win := DEFAULT_KILLS_TO_WIN
-var in_match := false
 var last_error := ""
 
-## The multiplayer signals live on the SceneTree's MultiplayerAPI, which outlives
-## every scene, so they must only be connected once for the whole session.
 var _bound := false
 ## Set while this peer is the one tearing the session down, so its own hang-up
-## does not come back as a "the host left" error screen.
+## does not come back as a "the host left" message.
 var _leaving := false
-## Peers whose arena scene is in their tree for the current match, and whether the
-## release is still pending. See notify_arena_ready().
-var _arena_ready: Dictionary = {}
-var _awaiting_spawn := false
-## The scene being moved to, and whether a move is already being driven. See
-## change_scene().
-var _scene_target := ""
-var _scene_changing := false
 
+var _send_clock := 0.0
+var _scan_clock := 0.0
+## peer id -> coop_puppet node in the current scene.
+var _puppets: Dictionary = {}
+var _tracked_scene_id := 0
+var _arrival_frames := -1
+## Set when this peer was pulled along by the host; the next state packet from
+## the host in the same level moves the local mole next to them.
+var _snap_to_host := false
+var _following := false
+var _follow_target := ""
+
+## Host only. peer id -> scene path that peer last reported being in.
+var _peer_scenes: Dictionary = {}
+## Host only. scene path -> {"tiles": Array, "enemies": Dictionary}
+var _scene_logs: Dictionary = {}
+
+var _toast_layer: CanvasLayer = null
+var _toast_label: Label = null
+var _toast_tween: Tween = null
+
+
+func _ready() -> void:
+	# Packets keep flowing while a level is paused behind the pause menu.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+# --- Queries -----------------------------------------------------------------
 
 func is_online() -> bool:
-	return multiplayer.multiplayer_peer is ENetMultiplayerPeer
+	var peer := multiplayer.multiplayer_peer
+	return peer is ENetMultiplayerPeer \
+		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
+func is_connecting() -> bool:
+	var peer := multiplayer.multiplayer_peer
+	return peer is ENetMultiplayerPeer \
+		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING
 
 
 func is_host() -> bool:
@@ -81,10 +124,6 @@ func is_host() -> bool:
 
 func local_id() -> int:
 	return multiplayer.get_unique_id()
-
-
-func local_slot() -> int:
-	return int(players.get(local_id(), {}).get("spawn", 0))
 
 
 func player_name_of(id: int) -> String:
@@ -96,13 +135,7 @@ func player_color_of(id: int) -> Color:
 	return PLAYER_COLORS[index % PLAYER_COLORS.size()]
 
 
-func score_of(id: int) -> int:
-	return int(players.get(id, {}).get("score", 0))
-
-
-## Peer ids in a stable order. Every peer builds the same arena from its own
-## copy of the roster, so the node layout matches without anything extra going
-## over the wire.
+## Peer ids in a stable order, for the lobby list.
 func peer_ids() -> Array[int]:
 	var ids: Array[int] = []
 	for id in players:
@@ -111,20 +144,25 @@ func peer_ids() -> Array[int]:
 	return ids
 
 
+func is_party_scene(path: String) -> bool:
+	return not path.is_empty() and not path in SOLO_SCENES and ResourceLoader.exists(path)
+
+
+# --- Session -----------------------------------------------------------------
+
 func host_game(port: int) -> Error:
 	close_session()
-	players.clear()
-	in_match = false
+	_reset_state()
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_PLAYERS)
+	var err := peer.create_server(port, MAX_CLIENTS)
 	if err != OK:
 		last_error = "Could not open port %d (%s)." % [port, error_string(err)]
 		return err
 	multiplayer.multiplayer_peer = peer
 	_bind_signals()
 	_leaving = false
-	# The server is a player too, but ENet never fires peer_connected for
-	# itself, so the host is the only entry seeded by hand.
+	# ENet never fires peer_connected for the server itself, so the host is the
+	# only roster entry seeded by hand.
 	_add_player(1, _clean_name(local_name))
 	_broadcast_roster()
 	return OK
@@ -132,8 +170,7 @@ func host_game(port: int) -> Error:
 
 func join_game(address: String, port: int) -> Error:
 	close_session()
-	players.clear()
-	in_match = false
+	_reset_state()
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address, port)
 	if err != OK:
@@ -142,9 +179,6 @@ func join_game(address: String, port: int) -> Error:
 	multiplayer.multiplayer_peer = peer
 	_bind_signals()
 	_leaving = false
-	# Shown until the server's roster arrives, so the joiner can see itself in
-	# the lobby while the handshake is still going.
-	_add_player(local_id(), _clean_name(local_name))
 	roster_changed.emit()
 	return OK
 
@@ -153,97 +187,208 @@ func set_local_name(player_name: String) -> void:
 	local_name = _clean_name(player_name)
 
 
-## Tears the peer down but keeps the roster, so a "quit to menu" can still show
-## who was in the match on the way out.
 func close_session() -> void:
 	_leaving = true
 	var peer := multiplayer.multiplayer_peer
 	if peer is ENetMultiplayerPeer:
 		(peer as ENetMultiplayerPeer).close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_clear_puppets()
 
 
-## Every peer's exit path: drop the connection and head back to the lobby.
-func quit_to_menu() -> void:
-	close_session()
-	players.clear()
-	in_match = false
-	change_scene(MENU_SCENE)
-
-
-## Same, but all the way out to the title screen.
 func quit_to_title() -> void:
 	close_session()
-	players.clear()
-	in_match = false
-	change_scene(TITLE_SCENE)
+	_reset_state()
+	_change_scene(TITLE_SCENE)
 
 
-## Returns false with `last_error` set when the match cannot start, so the caller
-## can put the reason on screen instead of silently doing nothing.
-func start_match() -> bool:
+## Host only: leaves the lobby for the campaign. Everyone already connected is
+## pulled along when the host arrives (see _on_scene_arrived).
+func start_game() -> bool:
 	if not is_host():
-		last_error = "Only the host can start the match."
+		last_error = "Only the host can start."
 		return false
-	if players.size() < 2:
-		last_error = "Need at least two players."
-		return false
-	# A rematch is the same match: the board is wiped here so both the arena that
-	# is about to load and the score display start from zero.
-	for id in players:
-		players[id]["score"] = 0
-	_broadcast_roster()
-	_begin_match.rpc()
-	_begin_match()
+	_prepare_run()
+	_change_scene(START_SCENE)
 	return true
 
 
-## Called by a freshly loaded arena on every peer. The players are only placed
-## once every peer in the roster has one: a MultiplayerSynchronizer packet that
-## arrives before the node it addresses exists logs "node not found" and is
-## dropped, and that very packet carries the spawn position. Waiting makes the
-## room open at the same moment everywhere and keeps the logs clean.
-func notify_arena_ready() -> void:
+# --- Per frame ---------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	var scene := get_tree().current_scene
+	_watch_scene(scene)
 	if not is_online():
-		players_spawned.emit()
 		return
-	if is_host():
-		_register_arena_ready(1)
-	else:
-		_arena_ready_report.rpc_id(1)
+	if _arrival_frames >= 0:
+		_arrival_frames -= 1
+		if _arrival_frames < 0:
+			_catch_up(scene)
+	_send_clock += delta
+	if _send_clock >= 1.0 / STATE_RATE:
+		_send_clock = 0.0
+		_send_state(scene)
+	_scan_clock += delta
+	if _scan_clock >= SCAN_INTERVAL:
+		_scan_clock = 0.0
+		_track_enemies(scene)
+		if is_host():
+			_prune_logs()
 
 
-## Called by a player whose health just ran out. Routed to the server, which is
-## the only peer allowed to touch the scores.
-func report_kill(victim_id: int, killer_id: int) -> void:
-	if is_host():
-		_apply_kill(victim_id, killer_id)
-	else:
-		_submit_kill.rpc_id(1, victim_id, killer_id)
-
-
-## Swaps scenes behind the game's own circle wipe, so the PvP mode is entered and
-## left the way every level is.
-##
-## Requests are serialised and the latest one wins. scene_transition.gd runs one
-## wipe at a time and drops a second request outright, and a dropped quit is not
-## a cosmetic problem here: the arena latches its exit as soon as it asks to
-## leave, so a swallowed request would strand the player on a dead screen.
-func change_scene(path: String) -> void:
-	_scene_target = path
-	if _scene_changing:
+func _watch_scene(scene: Node) -> void:
+	var id := scene.get_instance_id() if scene != null else 0
+	if id == _tracked_scene_id:
 		return
-	_scene_changing = true
-	while not _scene_target.is_empty():
-		var target := _scene_target
-		_scene_target = ""
-		await _perform_scene_change(target)
-	_scene_changing = false
+	_tracked_scene_id = id
+	_puppets.clear()
+	if scene != null:
+		_on_scene_arrived(scene)
 
 
-func _perform_scene_change(path: String) -> void:
-	# Wait out any wipe already on screen before asking for another one, rather
-	# than racing it and being dropped.
+func _on_scene_arrived(scene: Node) -> void:
+	var path := scene.scene_file_path
+	if path == TITLE_SCENE and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		# Back on the title screen means out of the session.
+		close_session()
+		_reset_state()
+		return
+	if not is_online() or not is_party_scene(path):
+		return
+	_arrival_frames = ARRIVAL_SETTLE_FRAMES
+	if is_host():
+		_peer_scenes[1] = path
+		_party_travel.rpc(path)
+
+
+func _local_mole() -> Node2D:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var mole := get_tree().get_first_node_in_group("mole") as Node2D
+	if mole == null or not scene.is_ancestor_of(mole):
+		return null
+	return mole
+
+
+func _send_state(scene: Node) -> void:
+	var path := scene.scene_file_path if scene != null else ""
+	if is_host():
+		_peer_scenes[1] = path
+	var data: Array = []
+	var mole := _local_mole()
+	if mole != null and is_party_scene(path):
+		var sprite := mole.get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
+		if sprite != null:
+			data = [
+				mole.global_position, mole.scale,
+				sprite.animation, sprite.frame, sprite.flip_h,
+				sprite.position, sprite.scale, sprite.rotation,
+				sprite.modulate.a, mole.visible and sprite.visible,
+			]
+	_player_state.rpc(path, data)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _player_state(path: String, data: Array) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if is_host():
+		_peer_scenes[sender] = path
+	var scene := get_tree().current_scene
+	if scene == null or data.is_empty() or scene.scene_file_path != path:
+		_remove_puppet(sender)
+		return
+	var puppet := _puppet_for(sender, scene)
+	if puppet == null:
+		return
+	puppet.apply_state(data)
+	if _snap_to_host and sender == 1 and _place_next_to(data[0]):
+		_snap_to_host = false
+
+
+## False until the local mole exists, so the snap is retried on the next packet.
+func _place_next_to(host_position: Vector2) -> bool:
+	var mole := _local_mole()
+	if mole == null:
+		return false
+	# Exactly on the host: any sideways offset could land inside a wall.
+	mole.global_position = host_position
+	if mole is CharacterBody2D:
+		(mole as CharacterBody2D).velocity = Vector2.ZERO
+	var camera := mole.get_node_or_null("Camera2D") as Camera2D
+	if camera != null:
+		camera.reset_smoothing()
+	return true
+
+
+func _puppet_for(id: int, scene: Node) -> Puppet:
+	var existing = _puppets.get(id)
+	if existing != null and is_instance_valid(existing) and existing.get_parent() == scene:
+		return existing
+	var mole := _local_mole()
+	if mole == null:
+		return null
+	var sprite := mole.get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
+	if sprite == null:
+		return null
+	var puppet := Puppet.new()
+	puppet.name = "CoopPlayer%d" % id
+	puppet.setup(sprite.sprite_frames, mole.get_node_or_null("MoleLight") as PointLight2D,
+		player_name_of(id), player_color_of(id))
+	scene.add_child(puppet)
+	_puppets[id] = puppet
+	return puppet
+
+
+func _remove_puppet(id: int) -> void:
+	var puppet = _puppets.get(id)
+	_puppets.erase(id)
+	if puppet != null and is_instance_valid(puppet):
+		puppet.queue_free()
+
+
+func _clear_puppets() -> void:
+	for id in _puppets.keys():
+		_remove_puppet(id)
+
+
+# --- Party travel --------------------------------------------------------------
+
+@rpc("authority", "call_remote", "reliable")
+func _party_travel(path: String) -> void:
+	_follow(path)
+
+
+func _follow(target: String) -> void:
+	if not is_party_scene(target):
+		return
+	_follow_target = target
+	if _following:
+		return
+	_following = true
+	while _transition_in_flight():
+		await get_tree().process_frame
+	_following = false
+	var path := _follow_target
+	if not is_online():
+		return
+	var scene := get_tree().current_scene
+	# Already here (the host walked in on us): stay put.
+	if scene != null and scene.scene_file_path == path:
+		return
+	if scene != null and scene.scene_file_path == MENU_SCENE:
+		_prepare_run()
+	_snap_to_host = true
+	_change_scene(path)
+
+
+## The same fresh-run reset the title screen's PLAY does.
+func _prepare_run() -> void:
+	Inventory.reset()
+	Progress.clear_respawn()
+
+
+func _change_scene(path: String) -> void:
 	while _transition_in_flight():
 		await get_tree().process_frame
 	var transition = load(TRANSITION_SCENE).instantiate()
@@ -260,6 +405,183 @@ func _transition_in_flight() -> bool:
 	return false
 
 
+# --- Shared tiles ------------------------------------------------------------
+
+## Called by tile_break_sfx.gd for every break that started on this peer.
+func report_tile_break(tilemap: TileMap, tile_pos: Vector2i, force: bool, layer: int) -> void:
+	if not is_online():
+		return
+	var scene := get_tree().current_scene
+	if scene == null or not scene.is_ancestor_of(tilemap):
+		return
+	var path := scene.scene_file_path
+	if not is_party_scene(path):
+		return
+	var map_path := str(scene.get_path_to(tilemap))
+	_tile_broken.rpc(path, map_path, tile_pos, force, layer)
+	if is_host():
+		_log_tile(path, map_path, tile_pos, force, layer)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _tile_broken(path: String, map_path: String, tile_pos: Vector2i, force: bool, layer: int) -> void:
+	if is_host():
+		_log_tile(path, map_path, tile_pos, force, layer)
+	var scene := get_tree().current_scene
+	if scene == null or scene.scene_file_path != path:
+		return
+	_apply_break(scene, map_path, tile_pos, force, layer, false)
+
+
+func _apply_break(scene: Node, map_path: String, tile_pos: Vector2i, force: bool, layer: int, quiet: bool) -> void:
+	var tilemap := scene.get_node_or_null(map_path) as TileMap
+	if tilemap == null:
+		return
+	TileBreakSFX.applying_remote = true
+	TileBreakSFX.silent = quiet
+	if layer < 0:
+		TileBreakSFX.break_tile(tilemap, tile_pos, tilemap.get_parent(), force)
+	else:
+		TileBreakSFX.break_decoration_tile(tilemap, tile_pos, tilemap.get_parent(),
+			TileBreakSFX.DEBRIS_Z, Vector2.ZERO, false, layer)
+	TileBreakSFX.applying_remote = false
+	TileBreakSFX.silent = false
+
+
+# --- Shared enemy deaths -------------------------------------------------------
+
+## Hooks every enemy whose node path is the same on every peer (those placed in
+## the level, not spawned at runtime with generated names). Bosses run scripted
+## fights per player and are left alone.
+func _track_enemies(scene: Node) -> void:
+	if scene == null or not is_party_scene(scene.scene_file_path):
+		return
+	for hurtbox in get_tree().get_nodes_in_group("enemy_hurtbox"):
+		var enemy := (hurtbox as Node).get_parent()
+		if enemy == null or enemy.has_meta("_coop_tracked") or not scene.is_ancestor_of(enemy):
+			continue
+		enemy.set_meta("_coop_tracked", true)
+		var rel := str(scene.get_path_to(enemy))
+		if "@" in rel or _is_boss(enemy):
+			continue
+		enemy.tree_exiting.connect(_on_enemy_exiting.bind(enemy, rel, scene.scene_file_path))
+
+
+func _is_boss(node: Node) -> bool:
+	if node.is_in_group("boss"):
+		return true
+	var script := node.get_script() as Script
+	if script == null:
+		return false
+	var file := script.resource_path.get_file()
+	return file.contains("boss") or file.contains("snail")
+
+
+## An enemy that freed itself died (or despawned). One freed with the whole level
+## on a scene change is not queued itself, so it is not reported.
+func _on_enemy_exiting(enemy: Node, rel: String, path: String) -> void:
+	if not is_online() or enemy.has_meta("_coop_remote_kill"):
+		return
+	if not enemy.is_queued_for_deletion():
+		return
+	_enemy_killed.rpc(path, rel)
+	if is_host():
+		_log_enemy(path, rel)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _enemy_killed(path: String, rel: String) -> void:
+	if is_host():
+		_log_enemy(path, rel)
+	var scene := get_tree().current_scene
+	if scene == null or scene.scene_file_path != path:
+		return
+	_apply_enemy_death(scene, rel, false)
+
+
+func _apply_enemy_death(scene: Node, rel: String, quiet: bool) -> void:
+	var enemy := scene.get_node_or_null(rel)
+	if enemy == null or enemy.is_queued_for_deletion() or enemy.has_meta("_coop_remote_kill"):
+		return
+	enemy.set_meta("_coop_remote_kill", true)
+	if quiet or not enemy.has_method("die"):
+		enemy.queue_free()
+		return
+	# Already on its way down from a hit on this side.
+	if "health" in enemy and float(enemy.get("health")) <= 0.0:
+		return
+	if "health" in enemy:
+		enemy.set("health", 0.0)
+	enemy.call("die")
+
+
+# --- Level logs (host) -----------------------------------------------------------
+
+func _log_for(path: String) -> Dictionary:
+	if not _scene_logs.has(path):
+		_scene_logs[path] = {"tiles": [], "enemies": {}}
+	return _scene_logs[path]
+
+
+func _log_tile(path: String, map_path: String, tile_pos: Vector2i, force: bool, layer: int) -> void:
+	_log_for(path)["tiles"].append([map_path, tile_pos, force, layer])
+
+
+func _log_enemy(path: String, rel: String) -> void:
+	_log_for(path)["enemies"][rel] = true
+
+
+## A level nobody is in any more starts fresh next time, as in single player.
+func _prune_logs() -> void:
+	var occupied := {}
+	for id in _peer_scenes:
+		if id == 1 or players.has(id):
+			occupied[_peer_scenes[id]] = true
+	for path in _scene_logs.keys():
+		if not occupied.has(path):
+			_scene_logs.erase(path)
+
+
+func _catch_up(scene: Node) -> void:
+	if scene == null:
+		return
+	var path := scene.scene_file_path
+	if is_host():
+		var entry: Dictionary = _scene_logs.get(path, {})
+		if not entry.is_empty():
+			_apply_log(scene, entry["tiles"], (entry["enemies"] as Dictionary).keys())
+	else:
+		_request_log.rpc_id(1, path)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_log(path: String) -> void:
+	if not is_host():
+		return
+	var entry: Dictionary = _scene_logs.get(path, {})
+	if entry.is_empty():
+		return
+	_receive_log.rpc_id(multiplayer.get_remote_sender_id(), path,
+		entry["tiles"], (entry["enemies"] as Dictionary).keys())
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_log(path: String, tiles: Array, enemies: Array) -> void:
+	var scene := get_tree().current_scene
+	if scene == null or scene.scene_file_path != path:
+		return
+	_apply_log(scene, tiles, enemies)
+
+
+func _apply_log(scene: Node, tiles: Array, enemies: Array) -> void:
+	for entry in tiles:
+		_apply_break(scene, str(entry[0]), entry[1], bool(entry[2]), int(entry[3]), true)
+	for rel in enemies:
+		_apply_enemy_death(scene, str(rel), true)
+
+
+# --- Connection events -------------------------------------------------------
+
 func _bind_signals() -> void:
 	if _bound:
 		return
@@ -272,16 +594,15 @@ func _bind_signals() -> void:
 
 
 func _on_connected_to_server() -> void:
-	# The handshake is done, so the name can be handed to the server that will
-	# be the only peer deciding colours, spawn slots and scores.
 	_announce_name.rpc_id(1, local_name)
+	roster_changed.emit()
 
 
 func _on_connection_failed() -> void:
 	if _leaving:
 		return
 	close_session()
-	players.clear()
+	_reset_state()
 	session_ended.emit("COULD NOT REACH THE HOST")
 
 
@@ -289,31 +610,42 @@ func _on_server_disconnected() -> void:
 	if _leaving:
 		return
 	close_session()
-	players.clear()
-	in_match = false
+	_reset_state()
+	toast("THE HOST LEFT - PLAYING SOLO")
 	session_ended.emit("THE HOST LEFT")
 
 
 func _on_peer_connected(id: int) -> void:
 	if not is_host():
 		return
-	# A placeholder entry, replaced as soon as the joiner announces itself. Doing
-	# it here rather than on _announce_name keeps a silent peer visible instead of
-	# letting it linger as an invisible teammate.
-	_add_player(id, "PLAYER %d" % id)
-	_broadcast_roster()
+	# The roster entry is added once the joiner announces its name, so the
+	# "joined" line shows the real name. Someone joining mid-game goes straight
+	# to wherever the host is.
+	var scene := get_tree().current_scene
+	if scene != null and is_party_scene(scene.scene_file_path):
+		_party_travel.rpc_id(id, scene.scene_file_path)
 
 
 func _on_peer_disconnected(id: int) -> void:
+	var leaving_name := player_name_of(id)
+	_remove_puppet(id)
+	_peer_scenes.erase(id)
 	if players.has(id):
 		players.erase(id)
+		toast("%s LEFT" % leaving_name)
 	if is_host():
 		_broadcast_roster()
 	else:
-		# Clients receive this for the peers that leave, so their arena can drop
-		# the matching node. The server's roster broadcast follows and is the
-		# authority either way.
 		roster_changed.emit()
+
+
+func _reset_state() -> void:
+	players.clear()
+	_peer_scenes.clear()
+	_scene_logs.clear()
+	_snap_to_host = false
+	_arrival_frames = -1
+	_clear_puppets()
 
 
 func _add_player(id: int, player_name: String) -> void:
@@ -322,20 +654,16 @@ func _add_player(id: int, player_name: String) -> void:
 		return
 	players[id] = {
 		"name": player_name,
-		"color_idx": _free_index("color_idx", PLAYER_COLORS.size()),
-		"score": 0,
-		"spawn": _free_index("spawn", 0),
+		"color_idx": _free_color(),
 	}
 
 
-## Lowest slot not already taken, so colours and spawn points stay distinct while
-## a match is running rather than being handed out by raw join order.
-func _free_index(key: String, limit: int) -> int:
+func _free_color() -> int:
 	var used := {}
 	for id in players:
-		used[int(players[id].get(key, 0))] = true
+		used[int(players[id].get("color_idx", 0))] = true
 	var index := 0
-	while used.has(index) and (limit <= 0 or index < limit):
+	while used.has(index) and index < PLAYER_COLORS.size() - 1:
 		index += 1
 	return index
 
@@ -357,12 +685,19 @@ func _broadcast_roster() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _apply_roster(payload: Dictionary) -> void:
-	var ids := payload.keys()
-	ids.sort()
+	var before := players.keys()
 	var next := {}
-	for id in ids:
+	for id in payload:
 		next[int(id)] = payload[id]
 	players = next
+	for id in players:
+		if not is_host() and not id in before and id != local_id() and not before.is_empty():
+			toast("%s JOINED" % player_name_of(id))
+	# Names and colours may have changed under a puppet that already exists.
+	for id in _puppets.keys():
+		var puppet = _puppets[id]
+		if is_instance_valid(puppet):
+			puppet.set_identity(player_name_of(id), player_color_of(id))
 	roster_changed.emit()
 
 
@@ -373,75 +708,38 @@ func _announce_name(player_name: String) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
 		return
+	var is_new := not players.has(sender)
 	_add_player(sender, _clean_name(player_name))
 	_broadcast_roster()
+	if is_new:
+		toast("%s JOINED" % player_name_of(sender))
 
 
-@rpc("any_peer", "call_remote", "reliable")
-func _submit_kill(victim_id: int, killer_id: int) -> void:
-	if not is_host():
-		return
-	# Only the peer that died may report its own death. Without this check any
-	# client could award itself points by inventing kills for the others.
-	if multiplayer.get_remote_sender_id() != victim_id:
-		return
-	_apply_kill(victim_id, killer_id)
+# --- Toast -------------------------------------------------------------------
 
-
-func _apply_kill(victim_id: int, killer_id: int) -> void:
-	if not in_match:
-		return
-	# A death with nobody to credit (falling out of the room) still costs the
-	# victim their life, it just does not score for anyone.
-	if players.has(killer_id) and killer_id != victim_id:
-		players[killer_id]["score"] = int(players[killer_id]["score"]) + 1
-	_broadcast_roster()
-	if players.has(killer_id) and score_of(killer_id) >= kills_to_win:
-		_finish_match(killer_id)
-
-
-func _finish_match(winner_id: int) -> void:
-	if not in_match:
-		return
-	in_match = false
-	_apply_match_over.rpc(winner_id)
-	_apply_match_over(winner_id)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _apply_match_over(winner_id: int) -> void:
-	in_match = false
-	match_over.emit(winner_id)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _begin_match() -> void:
-	in_match = true
-	_arena_ready.clear()
-	_awaiting_spawn = true
-	match_started.emit()
-	change_scene(ARENA_SCENE)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _arena_ready_report() -> void:
-	if not is_host():
-		return
-	_register_arena_ready(multiplayer.get_remote_sender_id())
-
-
-func _register_arena_ready(id: int) -> void:
-	if not _awaiting_spawn or id <= 0:
-		return
-	_arena_ready[id] = true
-	for peer in players:
-		if not _arena_ready.has(peer):
-			return
-	_awaiting_spawn = false
-	_spawn_players.rpc()
-	_spawn_players()
-
-
-@rpc("authority", "call_remote", "reliable")
-func _spawn_players() -> void:
-	players_spawned.emit()
+## A short line at the top of the screen for joins, leaves and the host leaving.
+func toast(text: String) -> void:
+	if _toast_layer == null:
+		_toast_layer = CanvasLayer.new()
+		_toast_layer.layer = 115
+		add_child(_toast_layer)
+		_toast_label = Label.new()
+		_toast_label.add_theme_font_override("font", load(FONT_PATH) as Font)
+		_toast_label.add_theme_font_size_override("font_size", 30)
+		_toast_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
+		_toast_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_toast_label.add_theme_constant_override("outline_size", 8)
+		_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_toast_label.offset_left = -400.0
+		_toast_label.offset_right = 400.0
+		_toast_label.offset_top = 70.0
+		_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_toast_layer.add_child(_toast_label)
+	_toast_label.text = text
+	_toast_label.modulate.a = 1.0
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = _toast_label.create_tween()
+	_toast_tween.tween_interval(2.5)
+	_toast_tween.tween_property(_toast_label, "modulate:a", 0.0, 0.6)

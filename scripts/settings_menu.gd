@@ -53,6 +53,10 @@ var _was_paused_before := false
 @onready var _level_select: OptionButton = $CenterContainer/Panel/Margin/VBox/DebugRow/LevelSelect
 
 var _low_perf_check: CheckBox = null
+## Only offered from the title screen: wiping the save from inside a level would
+## pull the run out from under the player.
+var _clear_save_btn: Button = null
+const TITLE_SCENE := "res://scenes/intro.tscn"
 
 func _ready() -> void:
 	# Keep processing while the tree is paused: this screen is what pauses it
@@ -77,6 +81,15 @@ func _ready() -> void:
 	_mobile_check.get_parent().add_child(_low_perf_check)
 	_mobile_check.get_parent().move_child(_low_perf_check, _mobile_check.get_index() + 1)
 	_low_perf_check.toggled.connect(_on_low_performance_toggled)
+	# Same red as CLOSE, sitting just above it.
+	var close_btn := $CenterContainer/Panel/Margin/VBox/CloseButton as Button
+	_clear_save_btn = close_btn.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Button
+	_clear_save_btn.name = "ClearSaveButton"
+	_clear_save_btn.text = " CLEAR SAVE DATA "
+	_clear_save_btn.custom_minimum_size.y = 64
+	close_btn.add_sibling(_clear_save_btn)
+	close_btn.get_parent().move_child(_clear_save_btn, close_btn.get_index())
+	_clear_save_btn.pressed.connect(_on_clear_save_pressed)
 	# Prime the sliders before connecting, so setting them does not fire the
 	# change handlers, then apply the mix once at startup so it is right before
 	# this screen is ever opened. Progress has not read the save yet (see below),
@@ -187,6 +200,9 @@ func open() -> void:
 	# screen does not fire the toggled handler and its click sound.
 	_mobile_check.set_pressed_no_signal(MobileControls.enabled)
 	_low_perf_check.set_pressed_no_signal(Progress.low_performance)
+	var scene := get_tree().current_scene
+	_clear_save_btn.visible = scene != null and scene.scene_file_path == TITLE_SCENE
+	_clear_save_btn.disabled = false
 	visible = true
 	_dim.modulate.a = 0.0
 	_panel.modulate.a = 0.0
@@ -238,6 +254,26 @@ func _on_mobile_controls_toggled(pressed: bool) -> void:
 	SFX.play_ui("ui_click", -6.0, 1.2)
 	MobileControls.set_enabled(pressed)
 	Progress.set_mobile_controls_override(pressed)
+
+func _on_clear_save_pressed() -> void:
+	SFX.play_ui("ui_click", -6.0, 1.2)
+	var confirmation := ConfirmationDialog.new()
+	confirmation.title = "Clear Save Data?"
+	confirmation.dialog_text = "This will permanently erase your progress, unlocks, coins, and last-level save. This cannot be undone."
+	confirmation.ok_button_text = "Clear Save Data"
+	confirmation.cancel_button_text = "Cancel"
+	confirmation.confirmed.connect(_clear_save_data)
+	confirmation.confirmed.connect(confirmation.queue_free)
+	confirmation.canceled.connect(confirmation.queue_free)
+	add_child(confirmation)
+	confirmation.popup_centered()
+
+func _clear_save_data() -> void:
+	Progress.clear_save_data()
+	Shop.clear_save_data()
+	Inventory.reset()
+	_clear_save_btn.disabled = true
+	SFX.play_ui("ui_click", -6.0, 1.2)
 
 func _on_low_performance_toggled(pressed: bool) -> void:
 	SFX.play_ui("ui_click", -6.0, 1.2)

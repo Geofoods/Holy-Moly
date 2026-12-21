@@ -15,6 +15,10 @@ const CREDITS_SCENE := "res://scenes/credits.tscn"
 ## The in-game Level Editor, where players build their own
 ## levels out of blocks and enemies and playtest them in place.
 const EDITOR_SCENE := "res://scenes/level_editor.tscn"
+## The co-op lobby, where friends host or join a game and play the story together.
+const COOP_SCENE := "res://scenes/multiplayer_menu.tscn"
+
+var _coop_btn: Button = null
 
 var _last_hop_index := -1
 var _intro_music: AudioStreamPlayer = null
@@ -40,8 +44,7 @@ func _ready():
 	var play_btn = $CenterContainer/VBoxContainer/ButtonContainer/PlayButton
 	var field_guide_btn = $CenterContainer/VBoxContainer/ButtonContainer/FieldGuideButton
 	var browser_btn = $CenterContainer/VBoxContainer/ButtonContainer/LevelBrowserButton
-	var quit_btn = $CenterContainer/VBoxContainer/ButtonContainer/QuitButton
-	var clear_save_btn = $CenterContainer/VBoxContainer/BottomRow/ClearSaveButton
+	var quit_btn = $CenterContainer/VBoxContainer/BottomRow/QuitButton
 	var credits_btn = $CenterContainer/VBoxContainer/BottomRow/CreditsButton
 	# Quitting only makes sense for the downloadable build. A web page cannot
 	# close its own tab from the game, so the browser version leaves the button
@@ -55,8 +58,6 @@ func _ready():
 	browser_btn.mouse_exited.connect(_on_button_unhover.bind(browser_btn))
 	field_guide_btn.mouse_entered.connect(_on_button_hover.bind(field_guide_btn))
 	field_guide_btn.mouse_exited.connect(_on_button_unhover.bind(field_guide_btn))
-	clear_save_btn.mouse_entered.connect(_on_button_hover.bind(clear_save_btn))
-	clear_save_btn.mouse_exited.connect(_on_button_unhover.bind(clear_save_btn))
 	credits_btn.mouse_entered.connect(_on_button_hover.bind(credits_btn))
 	credits_btn.mouse_exited.connect(_on_button_unhover.bind(credits_btn))
 	var editor_btn = $CenterContainer/VBoxContainer/BottomRow/EditorButton
@@ -65,6 +66,7 @@ func _ready():
 	var settings_btn = $CenterContainer/VBoxContainer/BottomRow/SettingsButton
 	settings_btn.mouse_entered.connect(_on_button_hover.bind(settings_btn))
 	settings_btn.mouse_exited.connect(_on_button_unhover.bind(settings_btn))
+	_add_coop_button(play_btn)
 
 	_add_version_label()
 
@@ -83,6 +85,30 @@ func _ready():
 	reveal_guard.timeout.connect(animate_menu_reveal)
 	add_child(reveal_guard)
 	reveal_guard.start()
+
+## A CO-OP button next to PLAY, styled like it. ENet needs real UDP sockets, which
+## the browser build does not have, so it is left out there.
+func _add_coop_button(play_btn: Button) -> void:
+	if OS.has_feature("web"):
+		return
+	# Groups and scripts only: copying signals would also copy PLAY's handler.
+	_coop_btn = play_btn.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Button
+	_coop_btn.name = "CoopButton"
+	_coop_btn.text = "CO-OP"
+	_coop_btn.tooltip_text = "Play the story with friends"
+	_coop_btn.disabled = true
+	play_btn.add_sibling(_coop_btn)
+	_coop_btn.pressed.connect(_on_coop_pressed)
+	_coop_btn.mouse_entered.connect(_on_button_hover.bind(_coop_btn))
+	_coop_btn.mouse_exited.connect(_on_button_unhover.bind(_coop_btn))
+
+func _on_coop_pressed() -> void:
+	SFX.play_ui("ui_click", -6.0, 1.2)
+	_fade_out_menu_music()
+	_coop_btn.disabled = true
+	var transition := preload("res://scenes/scene_transition.tscn").instantiate()
+	get_tree().root.add_child(transition)
+	transition.change_to(COOP_SCENE)
 
 func _add_version_label() -> void:
 	var font := load("res://Baby Doll.otf") as Font
@@ -207,8 +233,7 @@ func _set_buttons_enabled(enabled: bool) -> void:
 	var play_btn = $CenterContainer/VBoxContainer/ButtonContainer/PlayButton
 	var field_guide_btn = $CenterContainer/VBoxContainer/ButtonContainer/FieldGuideButton
 	var browser_btn = $CenterContainer/VBoxContainer/ButtonContainer/LevelBrowserButton
-	var quit_btn = $CenterContainer/VBoxContainer/ButtonContainer/QuitButton
-	var clear_save_btn = $CenterContainer/VBoxContainer/BottomRow/ClearSaveButton
+	var quit_btn = $CenterContainer/VBoxContainer/BottomRow/QuitButton
 	var credits_btn = $CenterContainer/VBoxContainer/BottomRow/CreditsButton
 	var editor_btn = $CenterContainer/VBoxContainer/BottomRow/EditorButton
 	var settings_btn = $CenterContainer/VBoxContainer/BottomRow/SettingsButton
@@ -216,16 +241,18 @@ func _set_buttons_enabled(enabled: bool) -> void:
 	field_guide_btn.disabled = not enabled
 	browser_btn.disabled = not enabled
 	quit_btn.disabled = not enabled
-	clear_save_btn.disabled = not enabled
 	credits_btn.disabled = not enabled
 	editor_btn.disabled = not enabled
 	settings_btn.disabled = not enabled
+	if _coop_btn != null:
+		_coop_btn.disabled = not enabled
 	if enabled:
+		if _coop_btn != null:
+			_coop_btn.pivot_offset = _coop_btn.size / 2.0
 		play_btn.pivot_offset = play_btn.size / 2.0
 		browser_btn.pivot_offset = browser_btn.size / 2.0
 		field_guide_btn.pivot_offset = field_guide_btn.size / 2.0
 		quit_btn.pivot_offset = quit_btn.size / 2.0
-		clear_save_btn.pivot_offset = clear_save_btn.size / 2.0
 		credits_btn.pivot_offset = credits_btn.size / 2.0
 		editor_btn.pivot_offset = editor_btn.size / 2.0
 		settings_btn.pivot_offset = settings_btn.size / 2.0
@@ -317,26 +344,6 @@ func _on_editor_pressed() -> void:
 	var transition := preload("res://scenes/scene_transition.tscn").instantiate()
 	get_tree().root.add_child(transition)
 	transition.change_to(EDITOR_SCENE)
-
-func _on_clear_save_pressed() -> void:
-	SFX.play_ui("ui_click", -6.0, 1.2)
-	var confirmation := ConfirmationDialog.new()
-	confirmation.title = "Clear Save Data?"
-	confirmation.dialog_text = "This will permanently erase your progress, unlocks, coins, and last-level save. This cannot be undone."
-	confirmation.ok_button_text = "Clear Save Data"
-	confirmation.cancel_button_text = "Cancel"
-	confirmation.confirmed.connect(_clear_save_data)
-	confirmation.confirmed.connect(confirmation.queue_free)
-	confirmation.canceled.connect(confirmation.queue_free)
-	add_child(confirmation)
-	confirmation.popup_centered()
-
-func _clear_save_data() -> void:
-	Progress.clear_save_data()
-	Shop.clear_save_data()
-	Inventory.reset()
-	$CenterContainer/VBoxContainer/BottomRow/ClearSaveButton.disabled = true
-	SFX.play_ui("ui_click", -6.0, 1.2)
 
 ## Opens the settings screen, which owns the on-screen touch controls toggle (and
 ## anything else added there later). Like the pause menu's SETTINGS button, this

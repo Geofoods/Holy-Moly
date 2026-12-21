@@ -1,6 +1,7 @@
 extends Control
-## Lobby for the online PvP mode: host a room or join one by address, see who is
-## in it, then start the match.
+## Lobby for co-op story mode: host a room or join one by address, see who is in
+## it, then the host starts the campaign and everyone is pulled along (net.gd).
+## The host can start alone; friends who join later land next to them.
 ##
 ## The UI is built in code and the scene is only the Control root. This screen
 ## has one job - getting a session up - and keeping it in one file means its
@@ -108,8 +109,8 @@ func _build() -> void:
 	box.add_theme_constant_override("separation", 12)
 	margin.add_child(box)
 
-	box.add_child(_make_label("MULTIPLAYER", 50, INK, font))
-	box.add_child(_make_label("FREE FOR ALL - FIRST TO %d" % Net.kills_to_win, 20, INK_SOFT, font))
+	box.add_child(_make_label("CO-OP", 50, INK, font))
+	box.add_child(_make_label("PLAY THE STORY TOGETHER - UP TO %d PLAYERS" % (Net.MAX_CLIENTS + 1), 20, INK_SOFT, font))
 
 	_name_edit = _make_field(font, Net.local_name, "your name")
 	box.add_child(_labelled_row("NAME", _name_edit, font))
@@ -158,13 +159,15 @@ func _build() -> void:
 	_player_list.add_theme_constant_override("separation", 6)
 	box.add_child(_player_list)
 
-	_start_button = _make_button("START MATCH", font, GO_COLOR, GO_HOVER_COLOR, GO_TEXT)
+	_start_button = _make_button("START", font, GO_COLOR, GO_HOVER_COLOR, GO_TEXT)
 	_start_button.name = "StartButton"
 	_start_button.visible = false
 	_start_button.pressed.connect(_on_start_pressed)
 	box.add_child(_start_button)
 
-	box.add_child(_make_label("WASD MOVE    SPACE JUMP    LEFT CLICK SWING    ESC LEAVE", 16, INK_SOFT, font))
+	var hint := _make_label("THE HOST LEADS: WHEN THE HOST CHANGES LEVEL, EVERYONE FOLLOWS.\nDUG TILES AND DEFEATED ENEMIES ARE SHARED.", 16, INK_SOFT, font)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
 
 
 ## --- Styleboxes -----------------------------------------------------------
@@ -308,7 +311,7 @@ func _refresh_roster() -> void:
 
 	var ids := Net.peer_ids()
 	var online := Net.is_online()
-	var busy := _is_connecting()
+	var busy := Net.is_connecting()
 
 	_host_button.disabled = busy or online
 	_join_button.disabled = busy or online
@@ -317,28 +320,18 @@ func _refresh_roster() -> void:
 
 	_roster_title.visible = online
 	_start_button.visible = online and Net.is_host()
-	_start_button.disabled = busy or ids.size() < 2
 
-	if not online:
-		return
 	if busy:
 		_set_status("CONNECTING...", INK_SOFT)
+		return
+	if not online:
 		return
 
 	var font := load(FONT_PATH) as Font
 	for id: int in ids:
 		_player_list.add_child(_make_player_row(id, font))
-	if Net.is_host() and ids.size() < 2:
-		_set_status("WAITING FOR ANOTHER PLAYER...", INK_SOFT)
-	elif not Net.is_host():
+	if not Net.is_host():
 		_set_status("WAITING FOR THE HOST TO START...", INK_SOFT)
-
-
-func _is_connecting() -> bool:
-	var peer := multiplayer.multiplayer_peer
-	if not (peer is ENetMultiplayerPeer):
-		return false
-	return (peer as ENetMultiplayerPeer).get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING
 
 
 func _on_host_pressed() -> void:
@@ -350,7 +343,7 @@ func _on_host_pressed() -> void:
 		return
 	# The port is echoed back so the host can read it out to whoever is joining;
 	# the lobby status set by the roster refresh is replaced deliberately.
-	_set_status("ROOM OPEN ON PORT %d - OTHERS JOIN AT YOUR IP." % port, INK_SOFT)
+	_set_status("ROOM OPEN ON PORT %d - FRIENDS JOIN AT YOUR IP. START WHENEVER YOU LIKE." % port, INK_SOFT)
 
 
 func _on_join_pressed() -> void:
@@ -374,7 +367,8 @@ func _read_port() -> int:
 
 
 func _on_start_pressed() -> void:
-	if Net.start_match():
+	if Net.start_game():
+		_start_button.disabled = true
 		return
 	_set_status(Net.last_error, WARN_INK)
 
