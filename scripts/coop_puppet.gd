@@ -9,6 +9,7 @@ extends Node2D
 ## between updates.
 
 const FONT_PATH := "res://Baby Doll.otf"
+const PlayerOutline := preload("res://scripts/player_outline.gd")
 const SMOOTHING := 16.0
 ## Further than this from the newest packet (a door, a respawn) and it jumps
 ## there instead of sliding across the level.
@@ -33,6 +34,7 @@ func setup(frames: SpriteFrames, light_template: PointLight2D, display_name: Str
 	_sprite.sprite_frames = frames
 	_sprite.light_mask = 2
 	add_child(_sprite)
+	_setup_outline()
 
 	_nameplate_holder = Node2D.new()
 	_nameplate_holder.z_index = 5
@@ -48,6 +50,17 @@ func setup(frames: SpriteFrames, light_template: PointLight2D, display_name: Str
 	_nameplate.position = Vector2(-160.0, -40.0)
 	_nameplate_holder.add_child(_nameplate)
 	set_identity(display_name, tint)
+
+
+## The same beige see-through outline the local mole wears (mole.gd
+## _setup_outlines), so a partner stays readable behind terrain too.
+func _setup_outline() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "OutlineLayer"
+	layer.layer = 2
+	layer.follow_viewport_enabled = true
+	add_child(layer)
+	PlayerOutline.new().attach(_sprite, layer)
 
 
 func set_identity(display_name: String, tint: Color) -> void:

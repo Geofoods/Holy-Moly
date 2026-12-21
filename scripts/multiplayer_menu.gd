@@ -1,6 +1,7 @@
 extends Control
-## Lobby for co-op story mode: host a room or join one by address, see who is in
-## it, then the host starts the campaign and everyone is pulled along (net.gd).
+## Lobby for co-op story mode: host a room and get a code, or join a friend's
+## room with theirs, see who is in it, then the host starts the campaign and
+## everyone is pulled along (net.gd).
 ## The host can start alone; friends who join later land next to them.
 ##
 ## The UI is built in code and the scene is only the Control root. This screen
@@ -41,8 +42,9 @@ const ROW_HEIGHT := 46.0
 const SWATCH_SIZE := 20.0
 
 var _name_edit: LineEdit = null
-var _address_edit: LineEdit = null
-var _port_edit: LineEdit = null
+var _code_edit: LineEdit = null
+var _code_box: VBoxContainer = null
+var _code_label: Label = null
 var _host_button: Button = null
 var _join_button: Button = null
 var _start_button: Button = null
@@ -55,8 +57,19 @@ func _ready() -> void:
 	_build()
 	Net.roster_changed.connect(_refresh_roster)
 	Net.session_ended.connect(_on_session_ended)
+	Net.relay_awake.connect(_on_relay_awake)
 	_refresh_roster()
-	_set_status("HOST A ROOM, OR JOIN ONE BY ADDRESS.", INK_SOFT)
+	if Net.relay_is_awake:
+		_on_relay_awake()
+	else:
+		# A sleeping free server takes up to a minute to wake; start that now.
+		_set_status("WAKING UP THE CO-OP SERVER...", INK_SOFT)
+		Net.wake_relay()
+
+
+func _on_relay_awake() -> void:
+	if not Net.is_online() and not Net.is_connecting():
+		_set_status("HOST A ROOM, OR ENTER A FRIEND'S CODE AND JOIN.", INK_SOFT)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -115,12 +128,11 @@ func _build() -> void:
 	_name_edit = _make_field(font, Net.local_name, "your name")
 	box.add_child(_labelled_row("NAME", _name_edit, font))
 
-	_address_edit = _make_field(font, "127.0.0.1", "host address")
-	box.add_child(_labelled_row("HOST IP", _address_edit, font))
-
-	_port_edit = _make_field(font, str(Net.DEFAULT_PORT), "port")
-	_port_edit.max_length = 5
-	box.add_child(_labelled_row("PORT", _port_edit, font))
+	_code_edit = _make_field(font, "", "friend's code")
+	_code_edit.max_length = 5
+	_code_edit.text_changed.connect(_on_code_text_changed)
+	_code_edit.text_submitted.connect(func(_text: String) -> void: _on_join_pressed())
+	box.add_child(_labelled_row("ROOM CODE", _code_edit, font))
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -143,6 +155,22 @@ func _build() -> void:
 	back_button.name = "BackButton"
 	back_button.pressed.connect(Net.quit_to_title)
 	actions.add_child(back_button)
+
+	# The host's code, big enough to read out to friends.
+	_code_box = VBoxContainer.new()
+	_code_box.name = "CodeBox"
+	_code_box.visible = false
+	_code_box.add_theme_constant_override("separation", 4)
+	box.add_child(_code_box)
+	_code_box.add_child(_make_label("YOUR ROOM CODE", 22, INK_SOFT, font))
+	_code_label = _make_label("", 64, INK, font)
+	_code_label.name = "CodeLabel"
+	_code_box.add_child(_code_label)
+	var copy_button := _make_button("COPY CODE", font, BUTTON_COLOR, BUTTON_HOVER_COLOR, INK)
+	copy_button.custom_minimum_size = Vector2(180.0, 44.0)
+	copy_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	copy_button.pressed.connect(_on_copy_pressed)
+	_code_box.add_child(copy_button)
 
 	_status = _make_label("", 19, INK_SOFT, font)
 	_status.name = "Status"
@@ -315,11 +343,13 @@ func _refresh_roster() -> void:
 
 	_host_button.disabled = busy or online
 	_join_button.disabled = busy or online
-	for field in [_name_edit, _address_edit, _port_edit]:
+	for field in [_name_edit, _code_edit]:
 		field.editable = not busy and not online
 
 	_roster_title.visible = online
 	_start_button.visible = online and Net.is_host()
+	_code_box.visible = online and Net.is_host() and not Net.room_code.is_empty()
+	_code_label.text = Net.room_code
 
 	if busy:
 		_set_status("CONNECTING...", INK_SOFT)
@@ -330,40 +360,38 @@ func _refresh_roster() -> void:
 	var font := load(FONT_PATH) as Font
 	for id: int in ids:
 		_player_list.add_child(_make_player_row(id, font))
-	if not Net.is_host():
+	if Net.is_host():
+		_set_status("SHARE THE CODE WITH FRIENDS. START WHENEVER YOU LIKE - THEY CAN JOIN LATER TOO.", INK_SOFT)
+	else:
 		_set_status("WAITING FOR THE HOST TO START...", INK_SOFT)
 
 
 func _on_host_pressed() -> void:
 	Net.set_local_name(_name_edit.text)
-	var port := _read_port()
-	var err := Net.host_game(port)
-	if err != OK:
+	if Net.host_room() != OK:
 		_set_status(Net.last_error, WARN_INK)
-		return
-	# The port is echoed back so the host can read it out to whoever is joining;
-	# the lobby status set by the roster refresh is replaced deliberately.
-	_set_status("ROOM OPEN ON PORT %d - FRIENDS JOIN AT YOUR IP. START WHENEVER YOU LIKE." % port, INK_SOFT)
 
 
 func _on_join_pressed() -> void:
-	Net.set_local_name(_name_edit.text)
-	var address := _address_edit.text.strip_edges()
-	if address.is_empty():
-		_set_status("ENTER THE HOST'S ADDRESS FIRST.", WARN_INK)
+	if _join_button.disabled:
 		return
-	var port := _read_port()
-	var err := Net.join_game(address, port)
-	if err != OK:
+	Net.set_local_name(_name_edit.text)
+	if Net.join_room(_code_edit.text) != OK:
 		_set_status(Net.last_error, WARN_INK)
 
 
-func _read_port() -> int:
-	var port := _port_edit.text.to_int()
-	if port <= 0 or port > 65535:
-		port = Net.DEFAULT_PORT
-		_port_edit.text = str(port)
-	return port
+## Codes are shown in capitals, so typing is kept in capitals too.
+func _on_code_text_changed(text: String) -> void:
+	var upper := text.to_upper()
+	if upper != text:
+		var caret := _code_edit.caret_column
+		_code_edit.text = upper
+		_code_edit.caret_column = caret
+
+
+func _on_copy_pressed() -> void:
+	DisplayServer.clipboard_set(Net.room_code)
+	_set_status("CODE COPIED!", INK_SOFT)
 
 
 func _on_start_pressed() -> void:

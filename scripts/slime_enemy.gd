@@ -77,6 +77,8 @@ func _physics_process(delta: float) -> void:
 func _has_line_of_sight(target: Node2D) -> bool:
 	if abs(target.global_position.y - global_position.y) > 120.0:
 		return false
+	if not is_inside_tree():
+		return false
 	var space_state := get_world_2d().direct_space_state
 	var query := PhysicsRayQueryParameters2D.create(global_position, target.global_position, 1)
 	query.exclude = [get_rid()]

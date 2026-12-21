@@ -23,3 +23,17 @@ services:
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
         sync: false
+
+  # Co-op relay: hands out room codes and forwards game traffic between the
+  # players in a room (see server/coop/coop_relay.py). Keeps nothing on disk.
+  - type: web
+    name: holy-moley-coop
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./server/coop/Dockerfile
+    dockerContext: ./server/coop
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8790"

@@ -1,5 +1,7 @@
 # Holy Moley community level service
 
+(The co-op room-code relay is a separate service; see `coop/README.md`.)
+
 This is the small HTTP service behind the editor's **ONLINE** panel and the
 title-screen **Level Browser**. It accepts published Level Editor JSON, lists
 what has been published, serves a level back when someone presses **LOAD** or

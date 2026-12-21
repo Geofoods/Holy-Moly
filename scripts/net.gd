@@ -2,9 +2,11 @@ extends Node
 ## Co-op session for the story mode: friends join one host and play the campaign
 ## levels together.
 ##
-## Transport is Godot's built-in ENetMultiplayerPeer - a host opens a server and
-## everyone else joins by address. ENet needs a real UDP socket, which the HTML5
-## export does not have, so the browser build hides the mode (see intro.gd).
+## Players find each other with a room code. Everyone connects out to the co-op
+## relay (server/coop/coop_relay.py) over a WebSocket, the host gets a code, and
+## friends join with it - no IP addresses or port forwarding, and it works from
+## the Web export too. relay_peer.gd plugs the relay into Godot's multiplayer, so
+## the RPCs below are the same as they would be over a direct connection.
 ##
 ## How a session plays:
 ##   - every player keeps their own save, inventory, shop and hearts, and runs
@@ -22,10 +24,14 @@ extends Node
 
 const TileBreakSFX := preload("res://scripts/tile_break_sfx.gd")
 const Puppet := preload("res://scripts/coop_puppet.gd")
+const RelayPeer := preload("res://scripts/relay_peer.gd")
 
-## Well clear of the game's own ports and of common service defaults.
-const DEFAULT_PORT := 27015
-## Clients, on top of the host.
+## The co-op relay (the holy-moley-coop service in render.yaml).
+const RELAY_URL := "wss://holy-moley-coop.onrender.com"
+## Plain HTTP on the same service. A free Render service sleeps when idle, so
+## the lobby pings this on open to have it awake by the time anyone hosts.
+const RELAY_HEALTH_URL := "https://holy-moley-coop.onrender.com/health"
+## Clients, on top of the host. The relay enforces the same cap.
 const MAX_CLIENTS := 3
 const MENU_SCENE := "res://scenes/multiplayer_menu.tscn"
 const TITLE_SCENE := "res://scenes/intro.tscn"
@@ -65,6 +71,12 @@ const PLAYER_COLORS: Array[Color] = [
 
 signal roster_changed
 signal session_ended(reason: String)
+signal relay_awake
+
+## The current room's code, once the relay has handed one out.
+var room_code := ""
+var relay_is_awake := false
+var _waking := false
 
 ## peer id -> {"name": String, "color_idx": int}. Server-authoritative: clients
 ## only ever replace it wholesale from a roster broadcast.
@@ -108,14 +120,18 @@ func _ready() -> void:
 
 func is_online() -> bool:
 	var peer := multiplayer.multiplayer_peer
-	return peer is ENetMultiplayerPeer \
+	return _in_session(peer) \
 		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
 func is_connecting() -> bool:
 	var peer := multiplayer.multiplayer_peer
-	return peer is ENetMultiplayerPeer \
+	return _in_session(peer) \
 		and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING
+
+
+func _in_session(peer: MultiplayerPeer) -> bool:
+	return peer != null and not peer is OfflineMultiplayerPeer
 
 
 func is_host() -> bool:
@@ -150,37 +166,52 @@ func is_party_scene(path: String) -> bool:
 
 # --- Session -----------------------------------------------------------------
 
-func host_game(port: int) -> Error:
-	close_session()
-	_reset_state()
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_CLIENTS)
+## Opens a room on the relay. The code arrives a moment later through
+## roster_changed (see _on_room_hosted).
+func host_room() -> Error:
+	var peer := RelayPeer.new()
+	_begin(peer)
+	peer.room_hosted.connect(_on_room_hosted)
+	var err: Error = peer.host_room(RELAY_URL)
 	if err != OK:
-		last_error = "Could not open port %d (%s)." % [port, error_string(err)]
+		last_error = peer.error_message
+		close_session()
 		return err
-	multiplayer.multiplayer_peer = peer
-	_bind_signals()
-	_leaving = false
-	# ENet never fires peer_connected for the server itself, so the host is the
-	# only roster entry seeded by hand.
-	_add_player(1, _clean_name(local_name))
-	_broadcast_roster()
-	return OK
-
-
-func join_game(address: String, port: int) -> Error:
-	close_session()
-	_reset_state()
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(address, port)
-	if err != OK:
-		last_error = "Could not reach %s:%d (%s)." % [address, port, error_string(err)]
-		return err
-	multiplayer.multiplayer_peer = peer
-	_bind_signals()
-	_leaving = false
 	roster_changed.emit()
 	return OK
+
+
+func join_room(code: String) -> Error:
+	var clean := code.strip_edges().to_upper()
+	if clean.is_empty():
+		last_error = "ENTER A ROOM CODE FIRST"
+		return ERR_INVALID_PARAMETER
+	var peer := RelayPeer.new()
+	_begin(peer)
+	var err: Error = peer.join_room(RELAY_URL, clean)
+	if err != OK:
+		last_error = peer.error_message
+		close_session()
+		return err
+	roster_changed.emit()
+	return OK
+
+
+func _begin(peer: MultiplayerPeer) -> void:
+	close_session()
+	_reset_state()
+	# Every player hears about every other player straight from the relay, so
+	# Godot's own host-relays-for-clients layer stays out of the way.
+	(multiplayer as SceneMultiplayer).server_relay = false
+	multiplayer.multiplayer_peer = peer
+	_bind_signals()
+	_leaving = false
+
+
+func _on_room_hosted(code: String) -> void:
+	room_code = code
+	_add_player(1, _clean_name(local_name))
+	roster_changed.emit()
 
 
 func set_local_name(player_name: String) -> void:
@@ -190,10 +221,44 @@ func set_local_name(player_name: String) -> void:
 func close_session() -> void:
 	_leaving = true
 	var peer := multiplayer.multiplayer_peer
-	if peer is ENetMultiplayerPeer:
-		(peer as ENetMultiplayerPeer).close()
+	if _in_session(peer):
+		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	room_code = ""
 	_clear_puppets()
+
+
+## A free Render service sleeps after a while with no traffic and takes up to a
+## minute to wake. The lobby calls this when it opens, so the relay is usually
+## up before anyone presses HOST or JOIN. relay_awake fires once it answers.
+func wake_relay() -> void:
+	if relay_is_awake or _waking:
+		return
+	_waking = true
+	var http := HTTPRequest.new()
+	http.timeout = 90.0
+	add_child(http)
+	http.request_completed.connect(_on_wake_completed.bind(http))
+	if http.request(RELAY_HEALTH_URL) != OK:
+		_waking = false
+		http.queue_free()
+
+
+func _on_wake_completed(result: int, code: int, _headers: PackedStringArray,
+		_body: PackedByteArray, http: HTTPRequest) -> void:
+	_waking = false
+	http.queue_free()
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		relay_is_awake = true
+		relay_awake.emit()
+
+
+## The relay's reason for a failed or dropped connection, when it gave one.
+func _relay_error() -> String:
+	var peer := multiplayer.multiplayer_peer
+	if peer != null and peer.get_script() == RelayPeer:
+		return str(peer.get("error_message"))
+	return ""
 
 
 func quit_to_title() -> void:
@@ -248,7 +313,7 @@ func _watch_scene(scene: Node) -> void:
 
 func _on_scene_arrived(scene: Node) -> void:
 	var path := scene.scene_file_path
-	if path == TITLE_SCENE and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if path == TITLE_SCENE and _in_session(multiplayer.multiplayer_peer):
 		# Back on the title screen means out of the session.
 		close_session()
 		_reset_state()
@@ -594,6 +659,10 @@ func _bind_signals() -> void:
 
 
 func _on_connected_to_server() -> void:
+	# The host's own room opening can come through here too; it has no one to
+	# announce itself to.
+	if is_host():
+		return
 	_announce_name.rpc_id(1, local_name)
 	roster_changed.emit()
 
@@ -601,18 +670,25 @@ func _on_connected_to_server() -> void:
 func _on_connection_failed() -> void:
 	if _leaving:
 		return
+	var reason := _relay_error()
 	close_session()
 	_reset_state()
-	session_ended.emit("COULD NOT REACH THE HOST")
+	session_ended.emit(reason if not reason.is_empty() else "COULD NOT REACH THE CO-OP SERVER")
 
 
 func _on_server_disconnected() -> void:
 	if _leaving:
 		return
+	# Only the host is handed a code.
+	var was_host := not room_code.is_empty()
 	close_session()
 	_reset_state()
-	toast("THE HOST LEFT - PLAYING SOLO")
-	session_ended.emit("THE HOST LEFT")
+	if was_host:
+		toast("LOST THE CO-OP CONNECTION - PLAYING SOLO")
+		session_ended.emit("LOST THE CONNECTION TO THE CO-OP SERVER")
+	else:
+		toast("THE HOST LEFT - PLAYING SOLO")
+		session_ended.emit("THE HOST LEFT")
 
 
 func _on_peer_connected(id: int) -> void:

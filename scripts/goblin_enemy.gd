@@ -105,6 +105,8 @@ func _is_on_screen() -> bool:
 	return screen_rect.has_point(global_position)
 
 func _has_line_of_sight(target: Node2D) -> bool:
+	if not is_inside_tree():
+		return false
 	var space_state := get_world_2d().direct_space_state
 	var query := PhysicsRayQueryParameters2D.create(global_position, target.global_position, 1)
 	query.exclude = [get_rid()]

@@ -86,11 +86,9 @@ func _ready():
 	add_child(reveal_guard)
 	reveal_guard.start()
 
-## A CO-OP button next to PLAY, styled like it. ENet needs real UDP sockets, which
-## the browser build does not have, so it is left out there.
+## A CO-OP button next to PLAY, styled like it. Co-op runs over WebSockets to the
+## relay, so it works in the browser build as well.
 func _add_coop_button(play_btn: Button) -> void:
-	if OS.has_feature("web"):
-		return
 	# Groups and scripts only: copying signals would also copy PLAY's handler.
 	_coop_btn = play_btn.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Button
 	_coop_btn.name = "CoopButton"

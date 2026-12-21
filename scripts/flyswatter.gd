@@ -34,6 +34,8 @@ func _on_frame_changed() -> void:
 	_swat()
 
 func _swat() -> void:
+	if not is_inside_tree():
+		return
 	var shape := CircleShape2D.new()
 	shape.radius = SWAT_RADIUS
 	var query := PhysicsShapeQueryParameters2D.new()

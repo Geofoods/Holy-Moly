@@ -646,6 +646,8 @@ func _damage_mole_in_laser(mole: Node2D, start: Vector2, finish: Vector2) -> voi
 	query.collision_mask = mole_body.collision_layer
 	query.collide_with_bodies = true
 	query.collide_with_areas = false
+	if not is_inside_tree():
+		return
 	for hit in get_world_2d().direct_space_state.intersect_shape(query, 32):
 		if hit.get("collider") == mole_body:
 			mole.take_damage(LASER_DAMAGE, start, true, true)

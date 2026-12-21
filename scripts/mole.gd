@@ -1846,6 +1846,8 @@ func _handle_grapple(delta: float) -> void:
 	_update_grapple_visuals()
 
 func _try_start_grapple() -> void:
+	if not is_inside_tree():
+		return
 	var space_state := get_world_2d().direct_space_state
 	var from := global_position
 	var aim_dir := _aim_pos() - from
@@ -1866,6 +1868,8 @@ func _try_start_grapple() -> void:
 	SFX.play("swing", global_position, -6.0, 0.4)
 
 func _grapple_rope_clear() -> bool:
+	if not is_inside_tree():
+		return false
 	var space_state := get_world_2d().direct_space_state
 	var query := PhysicsRayQueryParameters2D.create(global_position, grapple_anchor, _normal_collision_mask)
 	query.exclude = [get_rid()]
