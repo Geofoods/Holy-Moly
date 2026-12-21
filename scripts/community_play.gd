@@ -159,7 +159,12 @@ func _build_level(data: Dictionary) -> void:
 		var cell := Vector2i(int(row[3]), int(row[4]))
 		_tilemap.set_cell(TILE_LAYER, cell, int(row[0]), Vector2i(int(row[1]), int(row[2])))
 
+	# Placed things are named by their order in the file, so every co-op player
+	# building the same level gets the same node paths and a kill on one screen
+	# finds its enemy on the others (see Net).
+	var enemy_index := -1
 	for row in data.get("enemies", []):
+		enemy_index += 1
 		if not (row is Array and row.size() >= 3):
 			continue
 		var scene_path := str(ENEMY_SCENES.get(str(row[0]), ""))
@@ -171,16 +176,20 @@ func _build_level(data: Dictionary) -> void:
 		var enemy := packed.instantiate() as Node2D
 		if enemy == null:
 			continue
+		enemy.name = "Enemy%d" % enemy_index
 		_entities.add_child(enemy)
 		enemy.global_position = Vector2(float(row[1]), float(row[2]))
 
 	var checkpoint := LevelShare.community_checkpoint(_level_path)
+	var prop_index := -1
 	for prop in data.get("props", []):
+		prop_index += 1
 		if not (prop is Array and prop.size() >= 4):
 			continue
 		var node := _make_prop(str(prop[0]), str(prop[1]))
 		if node == null:
 			continue
+		node.name = "Prop%d" % prop_index
 		_entities.add_child(node)
 		node.global_position = Vector2(float(prop[2]), float(prop[3]))
 		if str(prop[0]) == "checkpoint":
@@ -386,10 +395,13 @@ func _on_level_complete_continued() -> void:
 	_leave_for_browser()
 
 
+## In a co-op room only the host goes on to pick the next level; everyone else
+## waits in the lobby, and is brought along when the host plays one.
 func _leave_for_browser() -> void:
 	var transition := SCENE_TRANSITION.instantiate()
 	get_tree().root.add_child(transition)
-	transition.change_to(BROWSER_SCENE)
+	var online_guest := Net.is_online() and not Net.is_host()
+	transition.change_to(Net.MENU_SCENE if online_guest else BROWSER_SCENE)
 
 
 func _hide_pause_menu_map() -> void:

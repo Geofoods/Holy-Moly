@@ -117,6 +117,9 @@ func _build_ui() -> void:
 	subtitle.add_theme_font_override("font", UI_FONT)
 	subtitle.add_theme_font_size_override("font_size", 17)
 	subtitle.add_theme_color_override("font_color", MUTED)
+	if Net.is_online():
+		subtitle.text = "CO-OP: everyone in your room joins the level you PLAY."
+		subtitle.add_theme_color_override("font_color", ACCENT)
 	column.add_child(subtitle)
 
 	var search_row := HBoxContainer.new()
@@ -539,6 +542,11 @@ func _on_edit_pressed(level_id: String, button: Button) -> void:
 
 
 func _on_play_pressed(level_id: String, button: Button) -> void:
+	# Every custom level runs in the same scene, so two in one room would mix
+	# their digs and kills: the host picks for everyone.
+	if Net.is_online() and not Net.is_host():
+		_status.text = "In co-op, the host picks the level. BACK returns to the room."
+		return
 	_open_level(level_id, button, true)
 
 
@@ -603,7 +611,8 @@ func _go_back() -> void:
 		return
 	_busy = true
 	SFX.play_ui("ui_click", -6.0, 1.2)
-	_go_to_scene(TITLE_SCENE)
+	# In a co-op room the title screen would end the room; the lobby keeps it.
+	_go_to_scene(Net.MENU_SCENE if Net.is_online() else TITLE_SCENE)
 
 
 func _go_to_scene(path: String) -> void:

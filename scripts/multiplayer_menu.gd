@@ -48,6 +48,7 @@ var _code_label: Label = null
 var _host_button: Button = null
 var _join_button: Button = null
 var _start_button: Button = null
+var _custom_button: Button = null
 var _status: Label = null
 var _player_list: VBoxContainer = null
 var _roster_title: Label = null
@@ -166,6 +167,14 @@ func _build() -> void:
 	_start_button.visible = false
 	_start_button.pressed.connect(_on_start_pressed)
 	actions.add_child(_start_button)
+
+	# Plays a community level from the Level Browser with the whole room.
+	_custom_button = _make_button("CUSTOM LEVELS", font, BUTTON_COLOR, BUTTON_HOVER_COLOR, INK)
+	_custom_button.name = "CustomLevelsButton"
+	_custom_button.custom_minimum_size = Vector2(220.0, 58.0)
+	_custom_button.visible = false
+	_custom_button.pressed.connect(Net.open_custom_levels)
+	actions.add_child(_custom_button)
 
 	var back_button := _make_button("BACK", font, DANGER_COLOR, DANGER_HOVER_COLOR, DANGER_TEXT)
 	back_button.name = "BackButton"
@@ -383,6 +392,7 @@ func _refresh_roster() -> void:
 
 	_roster_title.visible = online
 	_start_button.visible = online and Net.is_host()
+	_custom_button.visible = online and Net.is_host()
 	_code_box.visible = online and Net.is_host() and not Net.room_code.is_empty()
 	_code_label.text = Net.room_code
 
@@ -396,9 +406,9 @@ func _refresh_roster() -> void:
 	for id: int in ids:
 		_player_list.add_child(_make_player_row(id, font))
 	if Net.is_host():
-		_set_status("SHARE THE CODE WITH FRIENDS. START WHENEVER YOU LIKE - THEY CAN JOIN LATER TOO.", INK_SOFT)
+		_set_status("SHARE THE CODE. START THE STORY, OR PICK A CUSTOM LEVEL TO PLAY TOGETHER - FRIENDS CAN JOIN LATER TOO.", INK_SOFT)
 	else:
-		_set_status("WAITING FOR THE HOST TO START...", INK_SOFT)
+		_set_status("WAITING FOR THE HOST TO START THE STORY OR PICK A CUSTOM LEVEL...", INK_SOFT)
 
 
 func _on_host_pressed() -> void:

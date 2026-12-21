@@ -4,9 +4,10 @@ extends Area2D
 ##
 ## A campaign level leaves through a bare zone -- see level_exit.gd -- which works
 ## because its levels were laid out around a known exit. A level still being built
-## has to show its author where the exit is, so this one draws itself: a dark green
-## disc inside a ring of turning dashes, with a handful of bright shards orbiting
-## in the middle. Walking into it pulls the mole through and reports the finish.
+## has to show its author where the exit is, so this one draws itself: a purple
+## black hole (sprites/portal_black_hole.png, cut from the reference art) whose
+## swirl turns around a dark centre, with stars twinkling around it. Walking into
+## it pulls the mole through and reports the finish.
 ##
 ## It never decides where to go. Stepping into it is reported, and the level
 ## editor -- the only thing that ever places one -- ends the playtest with it.
@@ -15,14 +16,17 @@ signal entered(portal: Area2D)
 
 ## Wide enough to walk into without pixel-hunting: a little over one tile.
 const RADIUS := 40.0
-## Portal green: bright enough to read as a way out against the level's browns
-## and blues, while still belonging to the same world as the other props.
-const RIM := Color(0.48, 1.0, 0.58)
-const VOID := Color(0.02, 0.10, 0.05)
-const CORE := Color(0.32, 0.95, 0.45)
-const DASHES := 8
-const SHARDS := 5
-const TURN_SPEED := 0.8
+const BLACK_HOLE := preload("res://sprites/portal_black_hole.png")
+## How far the art reaches past the walk-in radius. The dark hole is about 0.385
+## of the texture's radius, so at this size it fills the RADIUS circle.
+const ART_RADIUS := RADIUS * 2.4
+## The purple of the swirl's bright edge, for the burst ring and the stars' glow.
+const RIM := Color(0.72, 0.45, 1.0)
+const STAR := Color(1.0, 0.96, 1.0)
+const STARS := 7
+## Radians per second. The swirl's arms curl inward anticlockwise, so it turns
+## that way to read as falling in.
+const TURN_SPEED := -0.45
 const PULSE_SPEED := 2.2
 ## How long the mole takes to be pulled through the ring and vanish.
 const ABSORB_TIME := 0.7
@@ -114,21 +118,13 @@ func play_enter_animation(body: Node) -> void:
 ## the same thing -- and generating it from the same constants keeps the colours in
 ## one place.
 static func icon(size: int) -> Texture2D:
-	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	image.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var centre := Vector2(size, size) * 0.5
-	var core := float(size) * 0.24
-	var hole := float(size) * 0.40
-	var rim := float(size) * 0.48
-	for y in size:
-		for x in size:
-			var distance := Vector2(float(x) + 0.5, float(y) + 0.5).distance_to(centre)
-			if distance <= core:
-				image.set_pixel(x, y, CORE)
-			elif distance <= hole:
-				image.set_pixel(x, y, VOID)
-			elif distance <= rim:
-				image.set_pixel(x, y, RIM)
+	var image := BLACK_HOLE.get_image()
+	if image == null:
+		return BLACK_HOLE
+	image = image.duplicate()
+	if image.is_compressed():
+		image.decompress()
+	image.resize(size, size, Image.INTERPOLATE_LANCZOS)
 	return ImageTexture.create_from_image(image)
 
 ## The ring turns for as long as the portal is running. Edit mode keeps portals
@@ -141,58 +137,43 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var pulse := 0.5 + 0.5 * sin(_time * PULSE_SPEED)
 	var pull := _absorb
-	# Glow underneath everything, so the rim and the hole sit on top of it. It
-	# swells as the mole is pulled in.
-	for i in 3:
-		var t := float(i + 1) / 3.0
-		var grow := 1.0 + 0.3 * t + 0.22 * pull
-		draw_circle(Vector2.ZERO, RADIUS * grow * (1.0 + 0.04 * pulse),
-				Color(RIM.r, RIM.g, RIM.b, (0.13 + 0.10 * pull) * (1.0 - t * 0.65)))
-	# The hole itself: dark, so the level does not show through the middle of it.
-	draw_circle(Vector2.ZERO, RADIUS * 0.92, VOID)
-	# Two rings of dashes turning against each other, which is what makes the
-	# middle read as somewhere to go rather than a disc painted on the level.
-	var spin := 1.0 + pull * 2.5
-	_swirl(RADIUS * 0.68, _time * TURN_SPEED * spin, 6.0, 0.5 + 0.3 * pulse)
-	_swirl(RADIUS * 0.42, -_time * TURN_SPEED * 1.6 * spin, 5.0, 0.4 + 0.3 * pulse)
-	# The objects inside: bright shards orbiting the core and turning on their own
-	# axes. They shrink toward the centre as the mole is absorbed.
-	_shards(pull)
-	# A light at the end of it, and the rim the whole thing is read by.
-	var core_radius := RADIUS * (0.15 + 0.12 * pull)
-	draw_circle(Vector2.ZERO, core_radius, Color(CORE.r, CORE.g, CORE.b, 0.9))
-	draw_arc(Vector2.ZERO, RADIUS * 0.95, 0.0, TAU, 64, RIM, 4.0, true)
+	# The swirl speeds up and swells a little as it swallows the mole.
+	var spin := _time * TURN_SPEED * (1.0 + pull * 5.0)
+	var radius := ART_RADIUS * (1.0 + 0.02 * pulse + 0.12 * pull)
+	# The art itself, turning. A second, larger and fainter copy turning faster
+	# on top makes the clouds slide over one another, so it swirls rather than
+	# spinning like a picture on a plate.
+	_draw_black_hole(spin, radius, Color.WHITE)
+	_draw_black_hole(spin * 1.7 + 1.3, radius * 1.06, Color(1.0, 1.0, 1.0, 0.35 + 0.1 * pulse))
+	# Keep the centre solid black under the moving layers, like the reference.
+	draw_circle(Vector2.ZERO, RADIUS * 0.86, Color(0.0, 0.0, 0.0, 0.92))
+	_stars(pull)
 	# A single ring thrown outward as the mole disappears through the middle.
 	if pull > 0.0:
-		var burst_radius := RADIUS * (0.35 + 1.35 * pull)
+		var burst_radius := RADIUS * (0.35 + 1.6 * pull)
 		var burst_alpha := 1.0 - pull
 		draw_arc(Vector2.ZERO, burst_radius, 0.0, TAU, 64,
 				Color(RIM.r, RIM.g, RIM.b, burst_alpha), 3.0 + 5.0 * burst_alpha, true)
 
 
-## One ring of the portal's dashes: arcs evenly spread around the circle and turned
-## by `phase`.
-func _swirl(radius: float, phase: float, width: float, alpha: float) -> void:
-	var step := TAU / float(DASHES)
-	for i in DASHES:
-		var from := phase + step * float(i)
-		draw_arc(Vector2.ZERO, radius, from, from + step * 0.55, 10,
-				Color(RIM.r, RIM.g, RIM.b, alpha), width, true)
+func _draw_black_hole(angle: float, radius: float, tint: Color) -> void:
+	draw_set_transform(Vector2.ZERO, angle, Vector2.ONE)
+	draw_texture_rect(BLACK_HOLE, Rect2(-radius, -radius, radius * 2.0, radius * 2.0), false, tint)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## The objects orbiting inside the ring. Each shard is a four-point diamond that
-## both orbits the centre and spins on its own axis, so the portal is visibly
-## alive even when the rest of the level is held still.
-func _shards(pull: float) -> void:
-	var orbit := RADIUS * 0.28 * (1.0 - pull * 0.6)
-	for i in SHARDS:
-		var phase := _time * 1.9 + TAU * float(i) / float(SHARDS)
-		var centre := Vector2(cos(phase), sin(phase)) * orbit
-		var spin := _time * 2.7 + float(i) * 0.9
-		var size := RADIUS * (0.10 + 0.025 * sin(_time * 3.0 + float(i)))
-		var points := PackedVector2Array()
-		for k in 4:
-			var angle := spin + TAU * float(k) / 4.0
-			points.append(centre + Vector2(cos(angle), sin(angle)) * size)
-		var tint := CORE if i % 2 == 0 else RIM
-		draw_colored_polygon(points, Color(tint.r, tint.g, tint.b, 0.95))
+## Four-point stars scattered through the swirl, each twinkling on its own beat
+## and slowly drawn round with it. They are pulled into the hole with the mole.
+func _stars(pull: float) -> void:
+	for i in STARS:
+		var star_seed := float(i) * 2.399
+		var orbit := ART_RADIUS * (0.5 + 0.38 * fposmod(star_seed * 0.618, 1.0)) * (1.0 - pull * 0.8)
+		var angle := star_seed + _time * TURN_SPEED * 0.6 * (1.0 + pull * 5.0)
+		var centre := Vector2(cos(angle), sin(angle)) * orbit
+		var twinkle := maxf(0.0, sin(_time * (1.6 + 0.4 * float(i % 3)) + star_seed * 3.0))
+		var size := 3.0 + 7.0 * twinkle
+		var colour := Color(STAR.r, STAR.g, STAR.b, 0.25 + 0.75 * twinkle)
+		draw_circle(centre, size * 0.45, Color(RIM.r, RIM.g, RIM.b, 0.25 * twinkle))
+		draw_line(centre - Vector2(size, 0.0), centre + Vector2(size, 0.0), colour, 1.5, true)
+		draw_line(centre - Vector2(0.0, size), centre + Vector2(0.0, size), colour, 1.5, true)
+		draw_circle(centre, 1.6, colour)

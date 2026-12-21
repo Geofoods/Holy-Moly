@@ -50,8 +50,16 @@ const SOLO_SCENES := [
 	"res://scenes/credits.tscn",
 	"res://scenes/level_editor.tscn",
 	"res://scenes/level_browser.tscn",
-	"res://scenes/community_play.tscn",
 ]
+
+## Custom levels all run in this one scene, built from a level file. The host
+## sends that file to everyone before pulling them in (see Custom levels below).
+const COMMUNITY_SCENE := "res://scenes/community_play.tscn"
+const BROWSER_SCENE := "res://scenes/level_browser.tscn"
+const COOP_LEVEL_PATH := "user://coop_community_level.json"
+## Compressed size cap, under the relay's 512 KB message limit.
+const MAX_LEVEL_PACKET := 400 * 1024
+const MAX_LEVEL_TEXT := 8 * 1024 * 1024
 
 ## Mole state packets per second.
 const STATE_RATE := 20.0
@@ -358,6 +366,8 @@ func _on_scene_arrived(scene: Node) -> void:
 	_arrival_frames = ARRIVAL_SETTLE_FRAMES
 	if is_host():
 		_peer_scenes[1] = path
+		if path == COMMUNITY_SCENE and not _share_custom_level(0):
+			return
 		_party_travel.rpc(path)
 
 
@@ -637,6 +647,84 @@ func _clear_puppets() -> void:
 		_remove_puppet(id)
 
 
+# --- Custom levels -------------------------------------------------------------
+#
+# The host picks a level in the Level Browser (opened from the lobby) and plays
+# it. On arriving, the host sends the level file to everyone - compressed, since
+# it goes through the relay - and then pulls them in the usual way. Everyone's
+# community_play.tscn is built from the same file, so dug tiles and defeated
+# enemies line up exactly as they do in the story levels.
+
+## Hash of the custom level this player last loaded or was sent, so a retry of
+## the same level keeps its checkpoint and a new one is told apart.
+var _custom_level_hash := 0
+## Set when the host switched to a different custom level while this player is
+## still in the old one: both use the same scene, so "already here" is not.
+var _custom_level_changed := false
+
+
+## Host only: opens the Level Browser without leaving the room. Whatever level
+## is played from there, the room is brought along.
+func open_custom_levels() -> void:
+	if is_host():
+		_change_scene(BROWSER_SCENE)
+
+
+## Host only: sends the level being played to one peer (or everyone, for 0).
+## False when there is nothing that can be sent, so nobody is pulled into a
+## level they could not build.
+func _share_custom_level(to: int) -> bool:
+	var path := LevelShare.community_play_level()
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return false
+	var text := FileAccess.get_file_as_string(path)
+	if text.is_empty():
+		return false
+	var payload := text.to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)
+	if payload.size() > MAX_LEVEL_PACKET:
+		toast("THIS LEVEL IS TOO BIG TO SHARE IN CO-OP")
+		return false
+	var level_hash := text.hash()
+	if level_hash != _custom_level_hash:
+		# A different level in the same scene: the last one's digs and kills
+		# must not be replayed onto it.
+		_scene_logs.erase(COMMUNITY_SCENE)
+		_custom_level_hash = level_hash
+	if to == 0:
+		_receive_custom_level.rpc(payload)
+	else:
+		_receive_custom_level.rpc_id(to, payload)
+	return true
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_custom_level(payload: PackedByteArray) -> void:
+	if payload.size() > MAX_LEVEL_PACKET:
+		return
+	var bytes := payload.decompress_dynamic(MAX_LEVEL_TEXT, FileAccess.COMPRESSION_GZIP)
+	if bytes.is_empty():
+		return
+	var text := bytes.get_string_from_utf8()
+	var parsed = JSON.parse_string(text)
+	if not (parsed is Dictionary) or not (parsed.has("blocks") and parsed.has("enemies")):
+		return
+	var level_hash := text.hash()
+	if level_hash == _custom_level_hash and LevelShare.community_play_level() == COOP_LEVEL_PATH:
+		# The same level again (a retry, or a late joiner's resend): keep any
+		# checkpoint banked in it.
+		return
+	var file := FileAccess.open(COOP_LEVEL_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(text)
+	file.close()
+	var scene := get_tree().current_scene
+	_custom_level_changed = level_hash != _custom_level_hash and scene != null \
+			and scene.scene_file_path == COMMUNITY_SCENE
+	_custom_level_hash = level_hash
+	LevelShare.begin_community_play(COOP_LEVEL_PATH)
+
+
 # --- Party travel --------------------------------------------------------------
 
 @rpc("authority", "call_remote", "reliable")
@@ -658,8 +746,11 @@ func _follow(target: String) -> void:
 	if not is_online():
 		return
 	var scene := get_tree().current_scene
-	# Already here (the host walked in on us): stay put.
-	if scene != null and scene.scene_file_path == path:
+	# Already here (the host walked in on us): stay put - unless it is a custom
+	# level and the host has moved on to a different one in the same scene.
+	var reload := _custom_level_changed and path == COMMUNITY_SCENE
+	_custom_level_changed = false
+	if scene != null and scene.scene_file_path == path and not reload:
 		return
 	if scene != null and scene.scene_file_path == MENU_SCENE:
 		_prepare_run()
@@ -1305,6 +1396,8 @@ func _on_peer_connected(id: int) -> void:
 	# to wherever the host is.
 	var scene := get_tree().current_scene
 	if scene != null and is_party_scene(scene.scene_file_path):
+		if scene.scene_file_path == COMMUNITY_SCENE and not _share_custom_level(id):
+			return
 		_party_travel.rpc_id(id, scene.scene_file_path)
 
 
@@ -1332,6 +1425,8 @@ func _reset_state() -> void:
 	_pending_boss = {}
 	_boss_fights_seen.clear()
 	_boss_damage.clear()
+	_custom_level_hash = 0
+	_custom_level_changed = false
 	_clear_puppets()
 
 
