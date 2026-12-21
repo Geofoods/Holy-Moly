@@ -32,7 +32,6 @@ const DEBUG_LEVELS: Array[Array] = [
 	["Level 6 - The Tangled Depths", "res://scenes/level_06.tscn"],
 	["Level 7 - The Slime Pits", "res://scenes/level_07.tscn"],
 	["Level 8 - Goblin Stronghold", "res://scenes/level_08.tscn"],
-	["Level 9 - The Queen's Hive", "res://scenes/level_hive.tscn"],
 	["Level 9 - The Corrupted Core", "res://scenes/level_09.tscn"],
 	["Level 10 - Crystal Switchback", "res://scenes/level_10.tscn"],
 	["Slime Valley", "res://scenes/Slime Valley.tscn"],

@@ -1544,8 +1544,9 @@ func _die() -> void:
 	Inventory.current_level_path = get_tree().current_scene.scene_file_path
 	# The HUD cracks its bar over on this signal and never un-cracks, which is
 	# right for a game over screen but would leave a playtest showing a dead bar
-	# after its first respawn.
-	if not playtest:
+	# after its first respawn - or a co-op player who is only out until their
+	# partners reach the next level or boss fight (see Net, spectating).
+	if not playtest and not Net.has_living_partner():
 		Inventory.player_died.emit()
 	_play_death_animation()
 
@@ -1590,6 +1591,9 @@ func _death_fall(delta: float) -> void:
 func _go_to_game_over() -> void:
 	if playtest:
 		died.emit()
+		return
+	# Co-op with a partner still standing: watch them instead of game over.
+	if Net.try_spectate(self):
 		return
 	var transition := preload("res://scenes/scene_transition.tscn").instantiate()
 	get_tree().root.add_child(transition)

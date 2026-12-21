@@ -86,7 +86,10 @@ func apply_state(data: Array) -> void:
 	_sprite.position = data[5]
 	_sprite.scale = data[6]
 	_sprite.rotation = float(data[7])
-	_sprite.modulate.a = float(data[8])
+	if data[8] is Color:
+		_sprite.modulate = data[8]
+	else:
+		_sprite.modulate.a = float(data[8])
 	visible = bool(data[9])
 	_place_nameplate()
 

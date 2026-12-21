@@ -85,6 +85,48 @@ func _run() -> void:
 				o.material = null
 			for i in 3:
 				await get_tree().process_frame
+		if OS.get_cmdline_user_args().has("bossbar"):
+			for n in get_tree().root.find_children("*", "RigidBody2D", true, false):
+				if n.get("boss_after_dialogue") == true:
+					n.set("_boss_health", 320.0)
+					n.call("_create_boss_health_bar")
+			for i in 40:
+				await get_tree().process_frame
+			if OS.get_cmdline_user_args().has("hover"):
+				Input.warp_mouse(Vector2(576, 190))
+				var ev := InputEventMouseMotion.new()
+				ev.position = Vector2(576, 190)
+				Input.parse_input_event(ev)
+				for i in 30:
+					await get_tree().process_frame
+		if OS.get_cmdline_user_args().has("blackhole"):
+			var snail: Node2D = null
+			for n in get_tree().root.find_children("*", "RigidBody2D", true, false):
+				if n.get("boss_after_dialogue") == true:
+					snail = n
+			var mole = get_tree().get_first_node_in_group("mole")
+			var center: Vector2 = mole.global_position + Vector2(420, -160)
+			# a few enemies around, as in the fight
+			var gob := load("res://scenes/goblinenemy.tscn") as PackedScene
+			for i in 4:
+				var g := gob.instantiate() as Node2D
+				snail.get_parent().add_child(g)
+				g.global_position = center + Vector2(-500 + i * 260, 120)
+			var cam := Camera2D.new()
+			snail.get_parent().add_child(cam)
+			cam.global_position = center
+			cam.make_current()
+			snail.set("_dialogue_focus_camera", cam)
+			for i in 10:
+				await get_tree().process_frame
+			snail.call("_open_black_hole", center, Vector2(420, 360))
+			var shots := [60, 150, 150, 120]
+			var k := 0
+			for w in shots:
+				for i in w:
+					await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png("%s_bh%d.png" % [OS.get_cmdline_user_args()[OS.get_cmdline_user_args().find("blackhole") + 1], k])
+				k += 1
 		if OS.get_cmdline_user_args().has("settings"):
 			SettingsMenu.open()
 			for i in 40:

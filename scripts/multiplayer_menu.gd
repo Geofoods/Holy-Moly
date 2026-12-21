@@ -51,6 +51,10 @@ var _start_button: Button = null
 var _status: Label = null
 var _player_list: VBoxContainer = null
 var _roster_title: Label = null
+var _code_row: HBoxContainer = null
+var _panel: PanelContainer = null
+## Breathing room kept between the panel and the top and bottom of the screen.
+const SCREEN_MARGIN := 24.0
 
 
 func _ready() -> void:
@@ -109,6 +113,9 @@ func _build() -> void:
 	panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
 	panel.add_theme_stylebox_override("panel", _panel_style())
 	centre.add_child(panel)
+	_panel = panel
+	panel.resized.connect(_fit_to_screen)
+	get_viewport().size_changed.connect(_fit_to_screen)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 44)
@@ -132,7 +139,8 @@ func _build() -> void:
 	_code_edit.max_length = 5
 	_code_edit.text_changed.connect(_on_code_text_changed)
 	_code_edit.text_submitted.connect(func(_text: String) -> void: _on_join_pressed())
-	box.add_child(_labelled_row("ROOM CODE", _code_edit, font))
+	_code_row = _labelled_row("ROOM CODE", _code_edit, font)
+	box.add_child(_code_row)
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -151,26 +159,39 @@ func _build() -> void:
 	_join_button.pressed.connect(_on_join_pressed)
 	actions.add_child(_join_button)
 
+	# In a room the HOST / JOIN pair is gone, so START sits on this same row
+	# rather than adding one more to the bottom of the panel.
+	_start_button = _make_button("START", font, GO_COLOR, GO_HOVER_COLOR, GO_TEXT)
+	_start_button.name = "StartButton"
+	_start_button.visible = false
+	_start_button.pressed.connect(_on_start_pressed)
+	actions.add_child(_start_button)
+
 	var back_button := _make_button("BACK", font, DANGER_COLOR, DANGER_HOVER_COLOR, DANGER_TEXT)
 	back_button.name = "BackButton"
 	back_button.pressed.connect(Net.quit_to_title)
 	actions.add_child(back_button)
 
-	# The host's code, big enough to read out to friends.
+	# The host's code, big enough to read out to friends, with the copy button
+	# beside it rather than under it to keep the panel short.
 	_code_box = VBoxContainer.new()
 	_code_box.name = "CodeBox"
 	_code_box.visible = false
-	_code_box.add_theme_constant_override("separation", 4)
+	_code_box.add_theme_constant_override("separation", 0)
 	box.add_child(_code_box)
-	_code_box.add_child(_make_label("YOUR ROOM CODE", 22, INK_SOFT, font))
-	_code_label = _make_label("", 64, INK, font)
+	_code_box.add_child(_make_label("YOUR ROOM CODE", 20, INK_SOFT, font))
+	var code_line := HBoxContainer.new()
+	code_line.alignment = BoxContainer.ALIGNMENT_CENTER
+	code_line.add_theme_constant_override("separation", 20)
+	_code_box.add_child(code_line)
+	_code_label = _make_label("", 56, INK, font)
 	_code_label.name = "CodeLabel"
-	_code_box.add_child(_code_label)
+	code_line.add_child(_code_label)
 	var copy_button := _make_button("COPY CODE", font, BUTTON_COLOR, BUTTON_HOVER_COLOR, INK)
-	copy_button.custom_minimum_size = Vector2(180.0, 44.0)
-	copy_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	copy_button.custom_minimum_size = Vector2(170.0, 44.0)
+	copy_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	copy_button.pressed.connect(_on_copy_pressed)
-	_code_box.add_child(copy_button)
+	code_line.add_child(copy_button)
 
 	_status = _make_label("", 19, INK_SOFT, font)
 	_status.name = "Status"
@@ -187,15 +208,25 @@ func _build() -> void:
 	_player_list.add_theme_constant_override("separation", 6)
 	box.add_child(_player_list)
 
-	_start_button = _make_button("START", font, GO_COLOR, GO_HOVER_COLOR, GO_TEXT)
-	_start_button.name = "StartButton"
-	_start_button.visible = false
-	_start_button.pressed.connect(_on_start_pressed)
-	box.add_child(_start_button)
-
 	var hint := _make_label("THE HOST LEADS: WHEN THE HOST CHANGES LEVEL, EVERYONE FOLLOWS.\nDUG TILES AND DEFEATED ENEMIES ARE SHARED.", 16, INK_SOFT, font)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
+
+
+## Shrinks the panel when it is taller than the screen (a full room on a short
+## or landscape phone screen), so nothing is ever pushed off the top or bottom.
+func _fit_to_screen() -> void:
+	if _panel == null or not is_inside_tree():
+		return
+	var available := get_viewport_rect().size - Vector2.ONE * SCREEN_MARGIN * 2.0
+	var needed := _panel.size
+	var fit := 1.0
+	if needed.y > 0.0:
+		fit = minf(fit, available.y / needed.y)
+	if needed.x > 0.0:
+		fit = minf(fit, available.x / needed.x)
+	_panel.pivot_offset = needed * 0.5
+	_panel.scale = Vector2.ONE * clampf(fit, 0.3, 1.0)
 
 
 ## --- Styleboxes -----------------------------------------------------------
@@ -345,6 +376,10 @@ func _refresh_roster() -> void:
 	_join_button.disabled = busy or online
 	for field in [_name_edit, _code_edit]:
 		field.editable = not busy and not online
+	# Nothing to host or join once in a room: their space goes to the room itself.
+	_host_button.visible = not online
+	_join_button.visible = not online
+	_code_row.visible = not online
 
 	_roster_title.visible = online
 	_start_button.visible = online and Net.is_host()

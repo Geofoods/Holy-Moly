@@ -75,6 +75,7 @@ const BOSS_HEALTH_NAME_HEIGHT := 46.0
 const BOSS_HEALTH_NAME_GAP := 12.0
 const BOSS_HEALTH_ROOT_WIDTH := BOSS_HEALTH_PANEL_WIDTH
 const BOSS_HEALTH_ROOT_HEIGHT := BOSS_HEALTH_NAME_HEIGHT + BOSS_HEALTH_NAME_GAP + BOSS_HEALTH_PANEL_HEIGHT
+const BarStyle := preload("res://scripts/boss_bar_style.gd")
 const BOSS_HEALTH_FONT := preload("res://Baby Doll.otf")
 
 ## The real fill snaps to the new total over a short beat so a chunk of damage
@@ -232,6 +233,8 @@ var _transformed := false
 var _boss_active := false
 var _boss_dying := false
 var _boss_health := BOSS_MAX_HEALTH
+## BOSS_MAX_HEALTH, times the co-op player count once the fight starts (see Net).
+var _boss_max_health := BOSS_MAX_HEALTH
 var _boss_spit_timer := 0.0
 var _boss_laser_timer := 0.0
 var _boss_laser_active := false
@@ -259,8 +262,8 @@ var _boss_ground_y := 0.0
 var _boss_hurtbox: Area2D = null
 var _boss_player_contact: Area2D = null
 var _boss_health_layer: CanvasLayer = null
-var _boss_health_fill: ColorRect = null
-var _boss_health_trail: ColorRect = null
+var _boss_health_fill: Panel = null
+var _boss_health_trail: Panel = null
 var _boss_health_bar_tween: Tween = null
 var _boss_health_trail_tween: Tween = null
 var _boss_hit_tween: Tween = null
@@ -279,6 +282,9 @@ var _boss_brightness_tween: Tween = null
 var _death_box: CanvasLayer = null
 var _death_finale_started := false
 var _death_black_hole: Node2D = null
+var _death_black_hole_layer: CanvasLayer = null
+var _death_black_hole_view: Sprite2D = null
+var _death_black_hole_view_scale := Vector2.ONE
 var _death_credits_started := false
 ## Built once and shared by every firework so the death show does not allocate a
 ## fresh 32x32 texture (and re-upload it) for each burst - texturing a burst per
@@ -325,6 +331,10 @@ const DEATH_BLACK_HOLE_GROW_TIME := 0.9
 const DEATH_BLACK_HOLE_TILE_BATCH := 12
 const DEATH_BLACK_HOLE_TILE_INTERVAL := 0.04
 const DEATH_BLACK_HOLE_RADIUS_SCALE := 0.38
+const DEATH_BLACK_HOLE_VIEW_SCALE := 5.4
+const DEATH_BLACK_HOLE_PULL_ENTITY_TIME := 2.4
+const DEATH_BLACK_HOLE_TILE_MARGIN := 2
+const BLACK_HOLE_SHADER := preload("res://shaders/black_hole.gdshader")
 const DEATH_BLACK_HOLE_SNAIL_PULL_TIME := 2.6
 const DEATH_CREDITS_PATH := "res://scenes/credits.tscn"
 
@@ -653,9 +663,14 @@ func _on_dialogue_done() -> void:
 	# lands the moment the player has finished reading what the fight is about.
 	if not unlocks_quest.is_empty():
 		Quests.unlock(unlocks_quest)
+	var starts_boss_fight := boss_after_dialogue and transform_after_dialogue and not _transformed
 	_start_transformation()
 	_grant_unlock()
 	_move_player_clear_of_snail()
+	if starts_boss_fight:
+		# Co-op: brings everyone else into the fight (see net.gd).
+		var mole := get_tree().get_first_node_in_group("mole") as Node2D
+		Net.report_boss_fight(self, mole.global_position if mole != null else global_position)
 	# Whatever the dialogue interrupted picks up past it, on the far side of the
 	# conversation rather than where the loop left off.
 	if post_heart_music:
@@ -731,6 +746,19 @@ func _move_player_clear_of_snail() -> void:
 	mole.global_position = to_global(post_dialogue_clearance)
 	if mole is CharacterBody2D:
 		(mole as CharacterBody2D).velocity = Vector2.ZERO
+
+## Co-op: whether this player is already at the snail (reading its line, or
+## already fighting it), so a partner's fight should not fly them anywhere.
+func coop_already_at_boss() -> bool:
+	return _dialogue_open or _transformed or _boss_active
+
+## Co-op: a partner finished this snail's line and started the fight, so it
+## starts here too, exactly as pressing Next on the line would - including for
+## someone who is still reading it.
+func coop_join_boss_fight() -> void:
+	if not boss_after_dialogue or _transformed or _boss_active or _boss_dying:
+		return
+	_on_dialogue_done()
 
 func _start_transformation() -> void:
 	if not transform_after_dialogue or _transformed or _sprite == null:
@@ -876,7 +904,10 @@ func _begin_boss_fight() -> void:
 	# Belt and braces: the transformation already unregistered the sprite, but
 	# the boss must never be pressable even if that path changes.
 	TapInteract.unregister(_sprite)
-	_boss_health = BOSS_MAX_HEALTH
+	# Co-op: one snail's worth of health per player, shared by everyone, minus
+	# whatever partners who started first have already dealt.
+	_boss_max_health = BOSS_MAX_HEALTH * Net.boss_health_multiplier()
+	_boss_health = maxf(_boss_max_health - Net.boss_damage_from_partners(self), 1.0)
 	# The fight drives this snail's position by script, so the dash must not be
 	# able to shove it off its autoscroll path. It still takes the hit damage.
 	add_to_group(&"knockback_locked")
@@ -1225,10 +1256,24 @@ func take_explosion_damage(amount: float, _direction: Vector2 = Vector2.ZERO) ->
 func can_be_frozen() -> bool:
 	return _boss_active and not _boss_dying
 
+## Co-op: a partner hit their copy of the snail, and the health pool is shared.
+## A lighter reaction than a local hit: no damage number, sound or screen shake.
+func coop_apply_partner_damage(amount: float) -> void:
+	if not _boss_active or _boss_dying or amount <= 0.0:
+		return
+	_boss_health = maxf(_boss_health - amount, 0.0)
+	_flash_boss_aura_shield()
+	_update_boss_health_bar()
+	if _boss_health <= 0.0:
+		_defeat_boss()
+		return
+	_check_boss_enrage()
+
 func _apply_boss_damage(amount: float) -> void:
 	if not _boss_active or _boss_dying or amount <= 0.0:
 		return
 	_boss_health = maxf(_boss_health - amount, 0.0)
+	Net.report_boss_damage(self, amount)
 	_flash_boss_aura_shield()
 	EnemyDamage.spawn_damage_number(self, amount, get_global_mouse_position(), true)
 	SFX.play("enemy_hit", global_position)
@@ -1261,10 +1306,7 @@ func _create_boss_health_bar() -> void:
 	root.z_index = 100
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_health_layer.add_child(root)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.08, 0.05, 0.9)
-	style.border_color = Color(0.42, 0.28, 0.14, 1.0)
-	style.set_border_width_all(2)
+	var style := BarStyle.panel_style()
 	var name_panel := Panel.new()
 	name_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	name_panel.offset_left = 0.0
@@ -1286,9 +1328,7 @@ func _create_boss_health_bar() -> void:
 	title.clip_text = false
 	title.add_theme_font_override("font", BOSS_HEALTH_FONT)
 	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(0.92, 0.72, 1.0))
-	title.add_theme_color_override("font_outline_color", Color(0.08, 0.02, 0.12, 1.0))
-	title.add_theme_constant_override("outline_size", 3)
+	title.add_theme_color_override("font_color", BarStyle.TEXT)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_panel.add_child(title)
 	var panel := Panel.new()
@@ -1301,31 +1341,31 @@ func _create_boss_health_bar() -> void:
 	panel.add_theme_stylebox_override("panel", style)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(panel)
-	var bg := ColorRect.new()
+	var hover := preload("res://scripts/boss_bar_hover.gd").new()
+	hover.setup(name_panel, [name_panel, panel])
+	root.add_child(hover)
+	var bg := BarStyle.groove()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.offset_left = BOSS_HEALTH_BAR_INSET
 	bg.offset_top = BOSS_HEALTH_BAR_INSET
 	bg.offset_right = -BOSS_HEALTH_BAR_INSET
 	bg.offset_bottom = -BOSS_HEALTH_BAR_INSET
-	bg.color = EnemyDamage.health_bar_background_color()
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(bg)
-	_boss_health_trail = ColorRect.new()
+	_boss_health_trail = BarStyle.bar(BOSS_HEALTH_TRAIL_COLOR)
 	_boss_health_trail.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_boss_health_trail.offset_left = BOSS_HEALTH_FILL_INSET
 	_boss_health_trail.offset_top = BOSS_HEALTH_FILL_INSET
 	_boss_health_trail.offset_right = -BOSS_HEALTH_FILL_INSET
 	_boss_health_trail.offset_bottom = -BOSS_HEALTH_FILL_INSET
-	_boss_health_trail.color = BOSS_HEALTH_TRAIL_COLOR
 	_boss_health_trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(_boss_health_trail)
-	_boss_health_fill = ColorRect.new()
+	_boss_health_fill = BarStyle.bar(BarStyle.FILL)
 	_boss_health_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_boss_health_fill.offset_left = BOSS_HEALTH_FILL_INSET
 	_boss_health_fill.offset_top = BOSS_HEALTH_FILL_INSET
 	_boss_health_fill.offset_right = -BOSS_HEALTH_FILL_INSET
 	_boss_health_fill.offset_bottom = -BOSS_HEALTH_FILL_INSET
-	_boss_health_fill.color = EnemyDamage.health_bar_color(1.0)
 	_boss_health_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(_boss_health_fill)
 	_update_boss_health_bar()
@@ -1341,8 +1381,7 @@ func _boss_health_bar_right(ratio: float) -> float:
 func _update_boss_health_bar() -> void:
 	if _boss_health_fill == null:
 		return
-	var ratio := clampf(_boss_health / BOSS_MAX_HEALTH, 0.0, 1.0)
-	_boss_health_fill.color = EnemyDamage.health_bar_color(ratio)
+	var ratio := clampf(_boss_health / _boss_max_health, 0.0, 1.0)
 	var target := _boss_health_bar_right(ratio)
 
 	if _boss_health_bar_tween != null and _boss_health_bar_tween.is_valid():
@@ -1445,7 +1484,7 @@ func _spawn_boss_loot() -> void:
 func _check_boss_enrage() -> void:
 	if _boss_enraged or not _boss_active or _boss_dying:
 		return
-	if _boss_health > BOSS_MAX_HEALTH * BOSS_ENRAGE_HEALTH_RATIO:
+	if _boss_health > _boss_max_health * BOSS_ENRAGE_HEALTH_RATIO:
 		return
 	_boss_enraged = true
 	_boss_enrage_active = true
@@ -2572,39 +2611,53 @@ func _open_black_hole(center: Vector2, body_size: Vector2) -> void:
 	var aura_pulse := aura.create_tween().set_loops()
 	aura_pulse.tween_property(aura, "energy", 2.4, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	aura_pulse.tween_property(aura, "energy", 1.4, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	var halo := Polygon2D.new()
-	halo.polygon = _black_hole_circle(radius * 0.9)
-	halo.color = Color(0.24, 0.025, 0.42, 0.82)
-	halo.z_index = -1
-	_death_black_hole.add_child(halo)
-	var core := Polygon2D.new()
-	core.polygon = _black_hole_circle(radius * 0.53)
-	core.color = Color(0.005, 0.0, 0.012, 1.0)
-	core.z_index = 1
-	_death_black_hole.add_child(core)
-	_add_black_hole_ring(_death_black_hole, radius * 0.58, 18.0, Color(0.93, 0.42, 1.0, 0.95))
-	_add_black_hole_ring(_death_black_hole, radius * 0.72, 11.0, Color(0.48, 0.12, 0.92, 0.82))
-	_add_black_hole_ring(_death_black_hole, radius * 0.91, 6.0, Color(0.22, 0.08, 0.44, 0.62))
+	# The swirl itself is a shader on its own camera-following layer, so the cave
+	# darkening that tints the world does not dull it; the purple light above
+	# stays in the world to wash over the arena.
+	_death_black_hole_layer = CanvasLayer.new()
+	_death_black_hole_layer.name = "CorruptedSnailBlackHoleView"
+	_death_black_hole_layer.layer = 2
+	_death_black_hole_layer.follow_viewport_enabled = true
+	_death_black_hole_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	scene_root.add_child(_death_black_hole_layer)
+	_death_black_hole_view = Sprite2D.new()
+	var blank := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	blank.fill(Color.WHITE)
+	_death_black_hole_view.texture = ImageTexture.create_from_image(blank)
+	var view_material := ShaderMaterial.new()
+	view_material.shader = BLACK_HOLE_SHADER
+	_death_black_hole_view.material = view_material
+	_death_black_hole_view.scale = Vector2.ONE * (radius * DEATH_BLACK_HOLE_VIEW_SCALE / 4.0)
+	_death_black_hole_view_scale = _death_black_hole_view.scale
+	_death_black_hole_view.global_position = center
+	_death_black_hole_view.scale = _death_black_hole_view_scale * 0.04
+	_death_black_hole_layer.add_child(_death_black_hole_view)
 
 	var growth := _death_black_hole.create_tween()
+	growth.set_parallel(true)
 	growth.tween_property(_death_black_hole, "scale", Vector2.ONE, DEATH_BLACK_HOLE_GROW_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	growth.tween_property(_death_black_hole_view, "scale", _death_black_hole_view_scale, DEATH_BLACK_HOLE_GROW_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	growth.chain()
 	growth.tween_callback(_start_black_hole_tile_suction.bind(center))
 
 func _start_black_hole_tile_suction(center: Vector2) -> void:
+	_pull_entities_into_black_hole(center)
 	var tilemap := get_parent().get_node_or_null("TileMap") as TileMap
 	if tilemap == null:
 		_pull_snail_into_black_hole(center)
 		return
 
-	var pull_radius := 1800.0
-	if _dialogue_focus_camera != null and is_instance_valid(_dialogue_focus_camera):
-		var half_view := _dialogue_focus_camera.get_viewport_rect().size / _dialogue_focus_camera.zoom * 0.5
-		pull_radius = half_view.length()
+	# Every block the camera can see goes, corners included: a circle around the
+	# hole would leave the blocks at the edges of the screen standing, so this
+	# takes the whole view rectangle (plus a margin so nothing is left at the rim).
+	var view_rect := _black_hole_view_rect(center)
+	var margin := Vector2(tilemap.tile_set.tile_size) * tilemap.scale * float(DEATH_BLACK_HOLE_TILE_MARGIN)
+	view_rect = view_rect.grow_individual(margin.x, margin.y, margin.x, margin.y)
 	var cell_lookup: Dictionary = {}
 	for layer in range(tilemap.get_layers_count()):
 		for cell in tilemap.get_used_cells(layer):
 			var cell_world := tilemap.to_global(tilemap.map_to_local(cell))
-			if cell_world.distance_to(center) <= pull_radius:
+			if view_rect.has_point(cell_world):
 				cell_lookup[cell] = true
 	var cells: Array[Vector2i] = []
 	for cell in cell_lookup:
@@ -2631,6 +2684,81 @@ func _start_black_hole_tile_suction(center: Vector2) -> void:
 		if index < cells.size():
 			await get_tree().create_timer(DEATH_BLACK_HOLE_TILE_INTERVAL).timeout
 	_pull_snail_into_black_hole(center)
+
+## The world rectangle the cutscene camera is showing, centred on `center` when
+## no camera can be found.
+func _black_hole_view_rect(center: Vector2) -> Rect2:
+	var camera := _dialogue_focus_camera
+	if camera == null or not is_instance_valid(camera):
+		camera = get_viewport().get_camera_2d()
+	var size := get_viewport_rect().size
+	var cam_center := center
+	if camera != null and is_instance_valid(camera):
+		size = camera.get_viewport_rect().size / camera.zoom
+		cam_center = camera.get_screen_center_position()
+	# The camera is about to drift towards the hole, so cover where it is now and
+	# where it is heading.
+	var rect := Rect2(cam_center - size * 0.5, size)
+	return rect.merge(Rect2(center - size * 0.5, size))
+
+## Mole, enemies and the boss's minions are all dragged in: they lose their
+## physics and AI, spiral towards the core one after another (nearest first) and
+## shrink to nothing as they cross it.
+func _pull_entities_into_black_hole(center: Vector2) -> void:
+	var victims: Array[Node2D] = []
+	var seen: Dictionary = {}
+	var candidates: Array = []
+	candidates.append_array(get_tree().get_nodes_in_group("mole"))
+	candidates.append_array(get_tree().get_nodes_in_group("snail_boss_minion"))
+	for hurtbox in get_tree().get_nodes_in_group("enemy_hurtbox"):
+		candidates.append(hurtbox.get_parent())
+	for node in candidates:
+		var body := node as Node2D
+		if body == null or not is_instance_valid(body) or body == self or seen.has(body):
+			continue
+		if body.get_parent() == null or not body.is_inside_tree():
+			continue
+		seen[body] = true
+		victims.append(body)
+	victims.sort_custom(func(a: Node2D, b: Node2D) -> bool:
+		return a.global_position.distance_squared_to(center) < b.global_position.distance_squared_to(center))
+	var order := 0
+	for victim in victims:
+		_pull_one_into_black_hole(victim, center, 0.12 * float(order))
+		order += 1
+
+func _pull_one_into_black_hole(victim: Node2D, center: Vector2, delay: float) -> void:
+	# Stop it fighting back: no AI, no input, nothing left to hit or be hit by.
+	victim.set_process(false)
+	victim.set_physics_process(false)
+	victim.set_process_input(false)
+	victim.set_process_unhandled_input(false)
+	if victim is CharacterBody2D:
+		(victim as CharacterBody2D).velocity = Vector2.ZERO
+	if victim is RigidBody2D:
+		(victim as RigidBody2D).freeze = true
+	for node in [victim] + victim.find_children("*", "CollisionObject2D", true, false):
+		var body := node as CollisionObject2D
+		if body != null:
+			body.collision_layer = 0
+			body.collision_mask = 0
+			if body is Area2D:
+				(body as Area2D).monitoring = false
+				(body as Area2D).monitorable = false
+	var start := victim.global_position
+	var start_scale := victim.scale
+	var tween := _death_black_hole.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(victim, "global_position", center, DEATH_BLACK_HOLE_PULL_ENTITY_TIME) \
+		.set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tween.tween_property(victim, "scale", Vector2.ZERO, DEATH_BLACK_HOLE_PULL_ENTITY_TIME) \
+		.set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tween.tween_property(victim, "rotation", TAU * 1.5, DEATH_BLACK_HOLE_PULL_ENTITY_TIME) \
+		.set_delay(delay).as_relative().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(func() -> void:
+		if is_instance_valid(victim):
+			victim.visible = false
+	)
 
 func _pull_snail_into_black_hole(center: Vector2) -> void:
 	if _sprite == null or not is_instance_valid(_sprite):

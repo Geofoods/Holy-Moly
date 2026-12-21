@@ -12,6 +12,7 @@ const BOSS_HEALTH_NAME_HEIGHT := 46.0
 const BOSS_HEALTH_NAME_GAP := 12.0
 const BOSS_HEALTH_ROOT_WIDTH := BOSS_HEALTH_PANEL_WIDTH
 const BOSS_HEALTH_ROOT_HEIGHT := BOSS_HEALTH_NAME_HEIGHT + BOSS_HEALTH_NAME_GAP + BOSS_HEALTH_PANEL_HEIGHT
+const BarStyle := preload("res://scripts/boss_bar_style.gd")
 const BOSS_HEALTH_FONT := preload("res://Baby Doll.otf")
 const BOSS_HEALTH_FILL_TWEEN_TIME := 0.12
 const BOSS_HEALTH_TRAIL_DELAY := 0.35
@@ -71,6 +72,8 @@ const INTRO_LINES := [
 ]
 
 var health := MAX_HEALTH
+## MAX_HEALTH, times the co-op player count once the fight starts (see Net).
+var max_health := MAX_HEALTH
 var _boss_active := false
 var _cutscene_playing := false
 var _spit_cooldown := 0.0
@@ -90,6 +93,9 @@ var _cutscene_start_cam_pos := Vector2.ZERO
 var _dialogue_box: CanvasLayer = null
 var _dialogue_line_index := 0
 var _dialogue_finished := false
+## Co-op: a partner started the fight while this player's intro was still
+## panning in, so the intro line is closed as soon as it opens.
+var _coop_skip_intro := false
 
 var _mole_in_bounce_zone := false
 
@@ -118,9 +124,9 @@ var _loot_spawn_timer: float = LOOT_SPAWN_INTERVAL
 
 var _health_bar_layer: CanvasLayer = null
 var _health_bar_root: Control = null
-var _health_bar_bg: ColorRect = null
-var _health_bar_trail: ColorRect = null
-var _health_bar_fill: ColorRect = null
+var _health_bar_bg: Panel = null
+var _health_bar_trail: Panel = null
+var _health_bar_fill: Panel = null
 var _health_bar_name: Label = null
 var _health_bar_tween: Tween = null
 var _health_bar_trail_tween: Tween = null
@@ -179,10 +185,7 @@ func _create_health_bar() -> void:
 	_health_bar_layer.add_child(root)
 	_health_bar_root = root
 
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.12, 0.08, 0.05, 0.9)
-	panel_style.border_color = Color(0.42, 0.28, 0.14, 1.0)
-	panel_style.set_border_width_all(2)
+	var panel_style := BarStyle.panel_style()
 
 	var name_panel := Panel.new()
 	name_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -206,7 +209,7 @@ func _create_health_bar() -> void:
 	_health_bar_name.clip_text = false
 	_health_bar_name.add_theme_font_override("font", BOSS_HEALTH_FONT)
 	_health_bar_name.add_theme_font_size_override("font_size", 36)
-	_health_bar_name.add_theme_color_override("font_color", Color(0.92, 0.72, 1.0))
+	_health_bar_name.add_theme_color_override("font_color", BarStyle.TEXT)
 	_health_bar_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_panel.add_child(_health_bar_name)
 
@@ -220,34 +223,34 @@ func _create_health_bar() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_theme_stylebox_override("panel", panel_style)
 	root.add_child(panel)
+	var hover := preload("res://scripts/boss_bar_hover.gd").new()
+	hover.setup(name_panel, [name_panel, panel])
+	root.add_child(hover)
 
-	_health_bar_bg = ColorRect.new()
+	_health_bar_bg = BarStyle.groove()
 	_health_bar_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_health_bar_bg.offset_left = BOSS_HEALTH_BAR_INSET
 	_health_bar_bg.offset_top = BOSS_HEALTH_BAR_INSET
 	_health_bar_bg.offset_right = -BOSS_HEALTH_BAR_INSET
 	_health_bar_bg.offset_bottom = -BOSS_HEALTH_BAR_INSET
-	_health_bar_bg.color = EnemyDamage.health_bar_background_color()
 	_health_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_health_bar_bg)
 
-	_health_bar_trail = ColorRect.new()
+	_health_bar_trail = BarStyle.bar(BOSS_HEALTH_TRAIL_COLOR)
 	_health_bar_trail.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_health_bar_trail.offset_left = BOSS_HEALTH_FILL_INSET
 	_health_bar_trail.offset_top = BOSS_HEALTH_FILL_INSET
 	_health_bar_trail.offset_right = -BOSS_HEALTH_FILL_INSET
 	_health_bar_trail.offset_bottom = -BOSS_HEALTH_FILL_INSET
-	_health_bar_trail.color = BOSS_HEALTH_TRAIL_COLOR
 	_health_bar_trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_health_bar_bg.add_child(_health_bar_trail)
 
-	_health_bar_fill = ColorRect.new()
+	_health_bar_fill = BarStyle.bar(BarStyle.FILL)
 	_health_bar_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_health_bar_fill.offset_left = BOSS_HEALTH_FILL_INSET
 	_health_bar_fill.offset_top = BOSS_HEALTH_FILL_INSET
 	_health_bar_fill.offset_right = -BOSS_HEALTH_FILL_INSET
 	_health_bar_fill.offset_bottom = -BOSS_HEALTH_FILL_INSET
-	_health_bar_fill.color = EnemyDamage.health_bar_color(1.0)
 	_health_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_health_bar_bg.add_child(_health_bar_fill)
 
@@ -264,7 +267,7 @@ func _set_health_bar_ratio(ratio: float) -> void:
 		return
 	var clamped := clampf(ratio, 0.0, 1.0)
 	_health_bar_fill.offset_right = _health_bar_right(clamped)
-	_health_bar_fill.color = _health_color(clamped)
+	BarStyle.set_color(_health_bar_fill, _health_color(clamped))
 
 func _set_health_bar_fill_right(offset: float) -> void:
 	if _health_bar_fill != null and is_instance_valid(_health_bar_fill):
@@ -275,21 +278,21 @@ func _set_health_bar_trail_right(offset: float) -> void:
 		_health_bar_trail.offset_right = offset
 
 func _update_health_bar_instant() -> void:
-	var ratio := health / MAX_HEALTH
+	var ratio := health / max_health
 	_set_health_bar_ratio(ratio)
 	if _health_bar_trail != null:
 		_health_bar_trail.offset_right = _health_bar_right(ratio)
 
 func _health_color(ratio: float) -> Color:
-	return EnemyDamage.health_bar_color(ratio)
+	return BarStyle.FILL
 
 func _animate_health_bar() -> void:
 	if _health_bar_fill == null:
 		return
 	if _health_bar_tween != null and _health_bar_tween.is_valid():
 		_health_bar_tween.kill()
-	var target := _health_bar_right(health / MAX_HEALTH)
-	_health_bar_fill.color = _health_color(health / MAX_HEALTH)
+	var target := _health_bar_right(health / max_health)
+	BarStyle.set_color(_health_bar_fill, _health_color(health / max_health))
 	_health_bar_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_health_bar_tween.tween_method(
 		_set_health_bar_fill_right, _health_bar_fill.offset_right, target,
@@ -496,7 +499,13 @@ func _fire_laser_attack() -> void:
 	var laser_time_left := LASER_STRIKE_DURATION
 	while laser_time_left > 0.0:
 		var damage_interval := minf(0.1, laser_time_left)
+		# The level can be unloaded mid-beam (a co-op player following the party
+		# to the next level), which takes the tree away from this coroutine.
+		if not is_inside_tree():
+			return
 		await get_tree().create_timer(damage_interval).timeout
+		if not is_inside_tree():
+			return
 		await get_tree().physics_frame
 		laser_time_left -= damage_interval
 		_damage_mole_in_laser(mole, laser_start, laser_end)
@@ -507,6 +516,8 @@ func _fire_laser_attack() -> void:
 			for child in line.get_children():
 				if child is PointLight2D:
 					fade.tween_property(child, "energy", 0.0, LASER_FADE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if not is_inside_tree():
+		return
 	await get_tree().create_timer(LASER_FADE_TIME).timeout
 	_clear_laser_lines(beam_lines)
 	_laser_attack_active = false
@@ -768,6 +779,35 @@ func _on_trigger_entered(body: Node) -> void:
 	_cutscene_playing = true
 	_start_cutscene(body)
 
+## Co-op: whether this player is already at the Heart (in its intro), so a
+## partner's fight should not fly them anywhere.
+func coop_already_at_boss() -> bool:
+	return _cutscene_playing or _boss_active
+
+## Co-op: a partner clicked START FIGHT!, so this player's copy starts too. Someone
+## who has just been flown in skips the intro and goes straight to the fight;
+## someone still reading the intro has it closed for them.
+func coop_join_boss_fight() -> void:
+	if _boss_active:
+		return
+	if _cutscene_playing:
+		if _dialogue_box != null:
+			_dialogue_line_index = INTRO_LINES.size() - 1
+			_on_intro_dialogue_next()
+		else:
+			# Still panning to the Heart: the line closes the moment it opens.
+			_coop_skip_intro = true
+		return
+	var mole := get_tree().get_first_node_in_group("mole")
+	if mole == null:
+		return
+	_enable_arena_map()
+	_cutscene_playing = true
+	_cutscene_mole = mole
+	_dialogue_finished = true
+	LevelMusic.play_boss_track()
+	_end_cutscene()
+
 func _start_cutscene(mole: Node) -> void:
 	_cutscene_mole = mole
 
@@ -804,6 +844,10 @@ func _start_intro_dialogue() -> void:
 	_dialogue_box.set_portrait(anim.sprite_frames.get_frame_texture("default", 0), Color.WHITE)
 	_dialogue_box.next_pressed.connect(_on_intro_dialogue_next)
 	_show_intro_dialogue_line()
+	if _coop_skip_intro:
+		_coop_skip_intro = false
+		_dialogue_line_index = INTRO_LINES.size() - 1
+		_on_intro_dialogue_next()
 
 func _show_intro_dialogue_line() -> void:
 	var is_last := _dialogue_line_index == INTRO_LINES.size() - 1
@@ -823,6 +867,10 @@ func _on_intro_dialogue_next() -> void:
 		# The bed is already silent by the time the player gets here, so the
 		# theme fades up into the gap the dialogue leaves rather than under it.
 		LevelMusic.play_boss_track()
+		# Co-op: the fight is on, so everyone else is brought in now - not when
+		# the intro started (see net.gd).
+		if _cutscene_mole != null and is_instance_valid(_cutscene_mole):
+			Net.report_boss_fight(self, (_cutscene_mole as Node2D).global_position)
 		return
 	_dialogue_line_index += 1
 	_show_intro_dialogue_line()
@@ -880,7 +928,9 @@ func _on_bounce_zone_body_exited(body: Node) -> void:
 
 func _end_cutscene() -> void:
 	_cutscene_stage = -1
-	_cutscene_cam.queue_free()
+	# A co-op partner flown in skips the intro, so there may be no cutscene camera.
+	if _cutscene_cam != null:
+		_cutscene_cam.queue_free()
 	_cutscene_cam = null
 
 	var mole_cam := _cutscene_mole.get_node("Camera2D") as Camera2D
@@ -892,6 +942,10 @@ func _end_cutscene() -> void:
 	trigger.process_mode = PROCESS_MODE_INHERIT
 
 	_last_break_tile_y = -999999
+	# Co-op: one Heart's worth of health per player, shared by everyone, minus
+	# whatever partners who started first have already dealt.
+	max_health = MAX_HEALTH * Net.boss_health_multiplier()
+	health = maxf(max_health - Net.boss_damage_from_partners(self), 1.0)
 	_boss_active = true
 	_cutscene_playing = false
 	_spit_cooldown = 1.0
@@ -946,6 +1000,7 @@ func take_damage(amount: float, direction: Vector2 = Vector2.ZERO) -> void:
 	if health <= 0:
 		return
 	health -= amount
+	Net.report_boss_damage(self, amount)
 	if direction != Vector2.ZERO:
 		hit_direction = direction.normalized()
 	EnemyDamage.spawn_damage_number(self, amount, get_global_mouse_position(), true)
@@ -958,6 +1013,18 @@ func take_damage(amount: float, direction: Vector2 = Vector2.ZERO) -> void:
 	var mole := get_tree().get_first_node_in_group("mole")
 	if mole and mole.has_method("screen_shake"):
 		mole.screen_shake(14.0, 0.25)
+	if health <= 0:
+		die()
+
+## Co-op: a partner hit their copy of the Heart, and the health pool is shared.
+## A lighter reaction than a local hit: no damage number or screen shake.
+func coop_apply_partner_damage(amount: float) -> void:
+	if not _boss_active or health <= 0:
+		return
+	health -= amount
+	if health > 0.0:
+		_hit_feedback()
+	_animate_health_bar()
 	if health <= 0:
 		die()
 
@@ -1027,7 +1094,7 @@ func die() -> void:
 	tw.tween_property(self, "modulate:a", 0.0, 0.25)
 
 func _small_explosion(local_pos: Vector2) -> void:
-	if not is_instance_valid(self):
+	if not is_instance_valid(self) or not is_inside_tree():
 		return
 	_spawn_explosion(to_global(local_pos), randf_range(0.4, 0.7))
 	if randf() < 0.6:
@@ -1078,6 +1145,9 @@ func _big_explosion(local_pos: Vector2) -> void:
 	_shake_cutscene_cam(68.0, 0.9)
 
 func _spawn_firework_burst(world_pos: Vector2, amount: int, color: Color, speed: float, lifetime: float) -> void:
+	# Fired from scene-tree timers, which outlive the level if it is unloaded.
+	if not is_inside_tree():
+		return
 	var particles := CPUParticles2D.new()
 	particles.one_shot = true
 	particles.emitting = true
@@ -1119,6 +1189,8 @@ func _shake_cutscene_cam(strength: float, duration: float = 0.45) -> void:
 	tween.tween_property(_cutscene_cam, "offset", Vector2.ZERO, 0.1).set_trans(Tween.TRANS_SINE)
 
 func _spawn_explosion(world_pos: Vector2, power: float) -> void:
+	if not is_inside_tree():
+		return
 	var particles := CPUParticles2D.new()
 	particles.emitting = true
 	particles.one_shot = true
@@ -1250,7 +1322,11 @@ func _run_collapse(mole: Node2D) -> void:
 			break
 
 		await _ride_mole_to_row(mole, row, mole.global_position.x)
+		if not is_inside_tree() or not is_instance_valid(mole):
+			return
 
+	if not is_inside_tree():
+		return
 	_collapse_player_control = false
 	_ride_mole = null
 	_kill_all_remaining_enemies()
@@ -1258,7 +1334,11 @@ func _run_collapse(mole: Node2D) -> void:
 	# after the mole has reached the bedrock at the bottom of the shaft.
 	_shake_cutscene_cam(72.0, 0.9)
 	_break_arena_blocks()
+	if not is_inside_tree():
+		return
 	await get_tree().create_timer(COLLAPSE_LAND_DELAY).timeout
+	if not is_inside_tree():
+		return
 	_finish_death_cutscene()
 
 func _ride_mole_to_row(mole: Node2D, row: int, target_x: float) -> void:
