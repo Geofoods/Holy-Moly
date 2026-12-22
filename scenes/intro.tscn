@@ -91,34 +91,6 @@ corner_radius_bottom_left = 12
 shadow_color = Color(0.1, 0.07, 0.03, 0.55)
 shadow_size = 12
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_exitbutton"]
-bg_color = Color(0.52, 0.16, 0.16, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.18, 0.04, 0.04, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
-shadow_color = Color(0.22, 0.05, 0.05, 0.45)
-shadow_size = 8
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_exitbutton_hover"]
-bg_color = Color(0.68, 0.22, 0.22, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.85, 0.38, 0.34, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
-shadow_color = Color(0.28, 0.06, 0.06, 0.55)
-shadow_size = 12
-
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_creditsbutton"]
 bg_color = Color(0.24, 0.18, 0.13, 1)
 border_width_left = 3
@@ -145,6 +117,34 @@ corner_radius_top_right = 12
 corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 shadow_color = Color(0.08, 0.05, 0.03, 0.6)
+shadow_size = 12
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_exitbutton"]
+bg_color = Color(0.52, 0.16, 0.16, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.18, 0.04, 0.04, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+shadow_color = Color(0.22, 0.05, 0.05, 0.45)
+shadow_size = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_exitbutton_hover"]
+bg_color = Color(0.68, 0.22, 0.22, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.85, 0.38, 0.34, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+shadow_color = Color(0.28, 0.06, 0.06, 0.55)
 shadow_size = 12
 
 [node name="IntroScreen" type="Control" unique_id=1091680018]
@@ -328,7 +328,7 @@ text = "QUIT"
 [connection signal="pressed" from="CenterContainer/VBoxContainer/ButtonContainer/PlayButton" to="." method="_on_play_pressed"]
 [connection signal="pressed" from="CenterContainer/VBoxContainer/ButtonContainer/LevelBrowserButton" to="." method="_on_level_browser_pressed"]
 [connection signal="pressed" from="CenterContainer/VBoxContainer/ButtonContainer/FieldGuideButton" to="." method="_on_field_guide_pressed"]
-[connection signal="pressed" from="CenterContainer/VBoxContainer/BottomRow/QuitButton" to="." method="_on_quit_pressed"]
 [connection signal="pressed" from="CenterContainer/VBoxContainer/BottomRow/EditorButton" to="." method="_on_editor_pressed"]
 [connection signal="pressed" from="CenterContainer/VBoxContainer/BottomRow/CreditsButton" to="." method="_on_credits_pressed"]
 [connection signal="pressed" from="CenterContainer/VBoxContainer/BottomRow/SettingsButton" to="." method="_on_settings_pressed"]
+[connection signal="pressed" from="CenterContainer/VBoxContainer/BottomRow/QuitButton" to="." method="_on_quit_pressed"]

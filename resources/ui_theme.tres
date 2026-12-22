@@ -1,41 +1,9 @@
-[gd_resource type="Theme" load_steps=10 format=3]
+[gd_resource type="Theme" format=3 uid="uid://b5e0wbr2bujja"]
 
-[ext_resource type="Texture2D" path="res://sprites/ui/check_off.png" id="chk_off"]
-[ext_resource type="Texture2D" path="res://sprites/ui/check_on.png" id="chk_on"]
-[ext_resource type="Texture2D" path="res://sprites/ui/check_off_disabled.png" id="chk_off_d"]
-[ext_resource type="Texture2D" path="res://sprites/ui/check_on_disabled.png" id="chk_on_d"]
-
-[sub_resource type="StyleBoxFlat" id="track_v"]
-content_margin_left = 14.0
-content_margin_top = 0.0
-content_margin_right = 14.0
-content_margin_bottom = 0.0
-bg_color = Color(0.8, 0.68, 0.46, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.42, 0.28, 0.14, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
-
-[sub_resource type="StyleBoxFlat" id="track_h"]
-content_margin_left = 0.0
-content_margin_top = 14.0
-content_margin_right = 0.0
-content_margin_bottom = 14.0
-bg_color = Color(0.8, 0.68, 0.46, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.42, 0.28, 0.14, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+[ext_resource type="Texture2D" uid="uid://bbr5xakx17ftl" path="res://sprites/ui/check_off.png" id="chk_off"]
+[ext_resource type="Texture2D" uid="uid://40pvytsx4bo6" path="res://sprites/ui/check_off_disabled.png" id="chk_off_d"]
+[ext_resource type="Texture2D" uid="uid://c3a2y3nxxa0en" path="res://sprites/ui/check_on.png" id="chk_on"]
+[ext_resource type="Texture2D" uid="uid://c6q1uo2f36jip" path="res://sprites/ui/check_on_disabled.png" id="chk_on_d"]
 
 [sub_resource type="StyleBoxFlat" id="grabber"]
 content_margin_left = 14.0
@@ -85,22 +53,54 @@ corner_radius_top_right = 12
 corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 
+[sub_resource type="StyleBoxFlat" id="track_h"]
+content_margin_left = 0.0
+content_margin_top = 14.0
+content_margin_right = 0.0
+content_margin_bottom = 14.0
+bg_color = Color(0.8, 0.68, 0.46, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.42, 0.28, 0.14, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="track_v"]
+content_margin_left = 14.0
+content_margin_top = 0.0
+content_margin_right = 14.0
+content_margin_bottom = 0.0
+bg_color = Color(0.8, 0.68, 0.46, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.42, 0.28, 0.14, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
 [resource]
-CheckBox/colors/icon_normal_color = Color(1, 1, 1, 1)
-CheckBox/colors/icon_hover_color = Color(1, 1, 1, 1)
-CheckBox/colors/icon_pressed_color = Color(1, 1, 1, 1)
-CheckBox/colors/icon_hover_pressed_color = Color(1, 1, 1, 1)
-CheckBox/colors/icon_focus_color = Color(1, 1, 1, 1)
 CheckBox/colors/icon_disabled_color = Color(1, 1, 1, 1)
+CheckBox/colors/icon_focus_color = Color(1, 1, 1, 1)
+CheckBox/colors/icon_hover_color = Color(1, 1, 1, 1)
+CheckBox/colors/icon_hover_pressed_color = Color(1, 1, 1, 1)
+CheckBox/colors/icon_normal_color = Color(1, 1, 1, 1)
+CheckBox/colors/icon_pressed_color = Color(1, 1, 1, 1)
 CheckBox/constants/h_separation = 14
 CheckBox/constants/icon_max_width = 36
 CheckBox/icons/checked = ExtResource("chk_on")
-CheckBox/icons/unchecked = ExtResource("chk_off")
 CheckBox/icons/checked_disabled = ExtResource("chk_on_d")
+CheckBox/icons/unchecked = ExtResource("chk_off")
 CheckBox/icons/unchecked_disabled = ExtResource("chk_off_d")
 CheckButton/icons/checked = ExtResource("chk_on")
-CheckButton/icons/unchecked = ExtResource("chk_off")
 CheckButton/icons/checked_disabled = ExtResource("chk_on_d")
+CheckButton/icons/unchecked = ExtResource("chk_off")
 CheckButton/icons/unchecked_disabled = ExtResource("chk_off_d")
 HScrollBar/styles/grabber = SubResource("grabber")
 HScrollBar/styles/grabber_highlight = SubResource("grabber_hover")
